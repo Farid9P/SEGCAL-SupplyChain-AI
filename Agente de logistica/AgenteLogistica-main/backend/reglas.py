@@ -1,0 +1,261 @@
+"""Reglas de negocio en código puro (sin IA y sin base de datos).
+
+Todo lo que está aquí es predecible y explicable: estados, alertas, fecha límite,
+saldo OC vs guía y revisión de datos de la guía.
+"""
+import re
+import unicodedata
+from datetime import date, timedelta
+
+ESTADO_PENDIENTE = "Pendiente de despacho"
+ESTADO_PARCIAL = "Despacho parcial"
+ESTADO_COMPLETO = "Despachado completo"
+ESTADO_VENCIDO = "Vencido sin despacho"
+
+
+# ---------------------------------------------------------------- utilidades
+def normalizar(texto) -> str:
+    t = unicodedata.normalize("NFKD", str(texto or ""))
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", t).strip().upper()
+
+
+def f(d) -> str:
+    """Fecha en formato dd/mm/aaaa."""
+    if d is None or d == "":
+        return "—"
+    if isinstance(d, str):
+        try:
+            d = date.fromisoformat(d[:10])
+        except ValueError:
+            return d
+    return d.strftime("%d/%m/%Y")
+
+
+def a_fecha(valor):
+    if valor is None or valor == "":
+        return None
+    if isinstance(valor, date):
+        return valor
+    try:
+        return date.fromisoformat(str(valor)[:10])
+    except ValueError:
+        return None
+
+
+# ------------------------------------------------------------- ID de orden
+_RE_OC = re.compile(r"(?<![A-Za-z])O\.?\s?C\.?\s*(?:N[°º.]*\s*)?[-:#]?\s*(\d{1,6})", re.IGNORECASE)
+
+
+def numeros_oc(texto: str) -> list:
+    """Todos los «OC ####» distintos de las observaciones de una guía (en orden)."""
+    vistos = []
+    for m in _RE_OC.finditer(texto or ""):
+        if m.group(1) not in vistos:
+            vistos.append(m.group(1))
+    return vistos
+
+
+def numero_oc(texto: str):
+    """Primer número de «OC ####» de las observaciones (o None)."""
+    lista = numeros_oc(texto)
+    return lista[0] if lista else None
+
+
+def construir_id_orden(numero, anio) -> str:
+    """«OC 2393» + año 2026 -> 2026-002393 (llave común OC / guía / factura)."""
+    return f"{int(anio)}-{int(str(numero).strip()):06d}"
+
+
+# ---------------------------------------------------------- OC vs guía
+def emparejar(id_producto, descripcion, candidatos):
+    """Busca el artículo en una lista. Clave real: ID + descripción (los ID se repiten).
+
+    Devuelve (candidato, exacto). Si la descripción difiere pero el ID es único
+    entre los candidatos, lo empareja con exacto=False (la revisión lo marcará).
+    """
+    d = normalizar(descripcion)
+    mismos = [c for c in candidatos if str(c["id_producto"]).strip() == str(id_producto).strip()]
+    for c in mismos:
+        if normalizar(c["descripcion"]) == d:
+            return c, True
+    if len(mismos) == 1:
+        return mismos[0], False
+    for c in candidatos:
+        if normalizar(c["descripcion"]) == d:
+            return c, True
+    return None, False
+
+
+def _lineas_iguales(filas, fila):
+    d = normalizar(fila["descripcion"])
+    return [x for x in filas if str(x["id_producto"]).strip() == str(fila["id_producto"]).strip()
+            and normalizar(x["descripcion"]) == d]
+
+
+def calcular_saldo(items_oc, items_guias):
+    """Saldo pendiente por artículo = pedido - despachado.
+
+    Devuelve (filas, sin_emparejar) donde sin_emparejar son artículos de guía que
+    no están en la OC.
+    """
+    filas = [
+        {
+            "id_producto": i["id_producto"],
+            "descripcion": i["descripcion"],
+            "unidad": i.get("unidad"),
+            "pedido": float(i["cantidad"]),
+            "despachado": 0.0,
+        }
+        for i in items_oc
+    ]
+    sin_emparejar = []
+    for g in items_guias:
+        fila, _ = emparejar(g["id_producto"], g["descripcion"], filas)
+        if fila is None:
+            sin_emparejar.append(g)
+            continue
+        # Si la OC repite la misma línea (mismo ID y descripción), la guía se reparte en orden.
+        iguales = _lineas_iguales(filas, fila)
+        resto = float(g["cantidad"])
+        for x in iguales:
+            tomar = min(resto, max(x["pedido"] - x["despachado"], 0.0))
+            x["despachado"] += tomar
+            resto -= tomar
+        if resto > 0:  # exceso: queda registrado en la última línea (la revisión de la guía lo marca)
+            iguales[-1]["despachado"] += resto
+    for fila in filas:
+        fila["saldo"] = max(fila["pedido"] - fila["despachado"], 0.0)
+    return filas, sin_emparejar
+
+
+# ------------------------------------------------------ estado y alertas
+def estado_pedido(hoy: date, fecha_vigente: date, n_guias: int, saldo_total: float) -> str:
+    if n_guias > 0 and saldo_total <= 0:
+        return ESTADO_COMPLETO
+    if n_guias > 0:
+        return ESTADO_PARCIAL
+    if fecha_vigente is not None and hoy > fecha_vigente:
+        return ESTADO_VENCIDO
+    return ESTADO_PENDIENTE
+
+
+def nivel_alerta(hoy: date, fecha_vigente: date, estado: str, dias_aviso: int = 2):
+    """Aviso / Urgente / Vencido / Seguimiento (o None). Se calcula contra la fecha VIGENTE."""
+    if estado == ESTADO_COMPLETO or fecha_vigente is None:
+        return None
+    if estado == ESTADO_PARCIAL:
+        return "Seguimiento"
+    if estado == ESTADO_VENCIDO:
+        return "Vencido"
+    dias = (fecha_vigente - hoy).days
+    if dias == 0:
+        return "Urgente"
+    if 0 < dias <= dias_aviso:
+        return "Aviso"
+    return None
+
+
+# ------------------------------------------------------------- inventario
+def estado_stock(actual, minimo) -> str:
+    actual = float(actual or 0)
+    if minimo is None:
+        return "SIN MÍNIMO"
+    if actual <= 0:
+        return "SIN STOCK"
+    if actual < float(minimo):
+        return "REPONER"
+    return "OK"
+
+
+# ------------------------------------------------------ fecha límite compra
+def evaluar_compra(hoy: date, fecha_entrega: date, plazo_dias: int, disponible: float, cantidad: float):
+    """fecha límite = fecha de entrega vigente - plazo del proveedor."""
+    limite = fecha_entrega - timedelta(days=int(plazo_dias))
+    llegada = hoy + timedelta(days=int(plazo_dias))
+    if disponible >= cantidad:
+        return {"resultado": "Hay stock", "fecha_limite": limite, "llegada_mas_temprana": None}
+    if limite == hoy:
+        res = "Pedir hoy"
+    elif limite > hoy:
+        res = f"Pedir antes del {f(limite)}"
+    else:
+        res = "Ya no llega a tiempo"
+    return {"resultado": res, "fecha_limite": limite, "llegada_mas_temprana": llegada}
+
+
+# ------------------------------------------------- revisión de la guía (F4)
+def revisar_guia(guia: dict, oc: dict | None, ids_guias_existentes, guias_previas=None):
+    """Compara una guía con su OC ANTES de guardarla. No corrige nada.
+
+    guia: id_guia, id_orden, fecha_traslado, cliente_ruc, cliente_nombre, placa, conductor, items
+    oc:   pedido con items, fecha_orden, fecha_vigente, cliente_ruc, cliente_nombre, guias (previas)
+    Devuelve lista de {nivel: Error|Revisar|Informativo, control, detalle}.
+    """
+    obs = []
+
+    def add(nivel, control, detalle):
+        obs.append({"nivel": nivel, "control": control, "detalle": detalle})
+
+    if str(guia.get("id_guia", "")) in set(ids_guias_existentes):
+        add("Error", "Guía duplicada", f"La guía {guia.get('id_guia')} ya fue cargada.")
+    if oc is None:
+        add("Error", "Orden no encontrada",
+            f"No se halló la OC «{guia.get('id_orden') or 'sin número en observaciones'}» en la base.")
+        return obs
+
+    # Saldo previo (sin contar esta guía)
+    previas = [i for g in (oc.get("guias", []) if guias_previas is None else guias_previas) for i in g["items"]]
+    saldo_prev, _ = calcular_saldo(oc["items"], previas)
+
+    acumulado = {}
+    items = guia.get("items")
+    for it in items if isinstance(items, list) else []:
+        try:
+            cantidad = float(it["cantidad"])
+            if not it["id_producto"] or not it["descripcion"] or not 0 < cantidad < 10**10:
+                raise ValueError
+        except (KeyError, ValueError, TypeError, OverflowError):
+            add("Error", "Artículo incompleto", "Revisa el código, la descripción y la cantidad de la línea.")
+            continue
+        fila, exacto = emparejar(it["id_producto"], it["descripcion"], saldo_prev)
+        etiqueta = f"{it['id_producto']} {it['descripcion']}"
+        if fila is None:
+            add("Error", "Artículo que no está en la OC", f"{etiqueta}: el cliente no lo pidió.")
+            continue
+        saldo_item = sum(x["saldo"] for x in _lineas_iguales(saldo_prev, fila))
+        clave = (str(fila["id_producto"]).strip(), normalizar(fila["descripcion"]))
+        acumulado[clave] = acumulado.get(clave, 0) + cantidad
+        if acumulado[clave] > saldo_item + 1e-9:
+            add("Error", "Cantidad mayor a la pedida",
+                f"{etiqueta}: la guía acumula {acumulado[clave]:g} y el saldo de la OC es {saldo_item:g}.")
+        if not exacto:
+            add("Revisar", "Descripción distinta",
+                f"{it['id_producto']}: guía «{it['descripcion']}» vs OC «{fila['descripcion']}».")
+
+    ft = a_fecha(guia.get("fecha_traslado"))
+    if ft:
+        if oc.get("fecha_orden") and ft < oc["fecha_orden"]:
+            add("Revisar", "Fecha de traslado",
+                f"Traslado {f(ft)} es anterior a la fecha de la orden ({f(oc['fecha_orden'])}).")
+        if oc.get("fecha_vigente") and ft > oc["fecha_vigente"]:
+            add("Revisar", "Fecha de traslado",
+                f"Traslado {f(ft)} es posterior a la fecha pactada ({f(oc['fecha_vigente'])}).")
+
+    g_ruc, o_ruc = str(guia.get("cliente_ruc") or "").strip(), str(oc.get("cliente_ruc") or "").strip()
+    if (g_ruc and o_ruc and g_ruc != o_ruc) or (
+        not (g_ruc and o_ruc)
+        and guia.get("cliente_nombre")
+        and normalizar(guia["cliente_nombre"]) != normalizar(oc.get("cliente_nombre"))
+    ):
+        add("Revisar", "Cliente distinto",
+            f"Guía: {guia.get('cliente_nombre') or g_ruc}; OC: {oc.get('cliente_nombre') or o_ruc}.")
+
+    placa, cond = normalizar(guia.get("placa")), normalizar(guia.get("conductor"))
+    existentes = guias_previas if guias_previas is not None else oc.get("guias", [])
+    if placa and existentes and all(
+        normalizar(g.get("placa")) == placa and normalizar(g.get("conductor")) == cond for g in existentes
+    ):
+        add("Informativo", "Placa y conductor repetidos",
+            "Misma placa y conductor que las guías anteriores (puede ser normal con un solo transportista).")
+    return obs

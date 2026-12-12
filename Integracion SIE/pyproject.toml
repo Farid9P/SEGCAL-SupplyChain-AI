@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "segcal-sie-documentos"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["openpyxl>=3.1,<4", "pypdf>=5"]
+
+[tool.setuptools]
+py-modules = ["sie_documentos", "sie_pc4"]

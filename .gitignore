@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+!.template.env
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+*.sqlite*
+*.db
+*.db-*
+*.log
+/Agente Comercial/AgenteComercial/data/documentos_pdf/
+/Agente Comercial/AgenteComercial/data/catalogo_empresa.csv
+/Agente Comercial/AgenteComercial/pruebas/resultados.json
+/Agente de logistica/AgenteLogistica-main/datos_prueba/

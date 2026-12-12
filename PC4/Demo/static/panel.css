@@ -1,0 +1,21 @@
+* { box-sizing: border-box; }
+:root { font-family: "Segoe UI", system-ui, sans-serif; color: #142f28; background: #edf3ef; }
+body { margin: 0; }
+.ancho { width: min(1060px, calc(100% - 36px)); margin-inline: auto; }
+header { background: #173e34; color: #fff; padding-block: 24px; }
+h1 { margin: 0; font-size: clamp(1.7rem, 4vw, 2.7rem); }
+header p { margin: 0 0 12px; }
+header nav { display: flex; gap: 12px; flex-wrap: wrap; }
+header a { color: #e6f7ea; padding-block: 4px; }
+main { padding-block: 24px; }
+.casos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: 16px; }
+article { background: #fff; border: 1px solid #cedfd4; padding: 20px; border-radius: 10px; }
+h2 { margin-top: 0; }
+dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: #f3f7f3; padding: 12px; }
+dt { color: #405951; font-size: .88rem; }
+dd { margin: 2px 0; font-weight: 650; }
+.aviso, .factura { background: #fff3d1; color: #573b12; padding: 10px; border-radius: 5px; }
+.factura { background: #e2f0e7; color: #173e34; }
+button { background: #18533f; border: 0; border-radius: 5px; padding: 10px 14px; color: #fff; font: inherit; cursor: pointer; }
+.enlaces { display: grid; gap: 8px; margin-top: 14px; }
+a { color: #154d3d; }

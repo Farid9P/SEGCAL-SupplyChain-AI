@@ -1,0 +1,29 @@
+:8080 {
+    @internos path /comercial/api/finanzas/* /logistica/eventos /logistica/eventos/* /logistica/api/simulador_ventas /logistica/api/guias/*
+    route {
+        respond @internos 404
+
+        redir /comercial /comercial/ 308
+        redir /logistica /logistica/ 308
+        redir /finanzas /finanzas/ 308
+
+        handle_path /comercial/* {
+            reverse_proxy comercial:5000 {
+                header_up X-Forwarded-Prefix /comercial
+            }
+        }
+        handle_path /logistica/* {
+            reverse_proxy logistica:8000
+        }
+        handle_path /finanzas/* {
+            reverse_proxy finanzas:5001 {
+                header_up X-Forwarded-Prefix /finanzas
+            }
+        }
+        handle {
+            reverse_proxy panel:5010 {
+                header_up X-PC4-Compartido 1
+            }
+        }
+    }
+}

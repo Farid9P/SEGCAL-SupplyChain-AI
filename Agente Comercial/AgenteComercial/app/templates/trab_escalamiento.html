@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block titulo %}{{ e.codigo }}{% endblock %}
+{% block contenido %}
+{% set ev = e.evidencia %}
+<p class="migas"><a href="{{ url_for('trab_escalamientos') }}">← Escalamientos</a></p>
+<h1>{{ e.codigo }} · {{ tipos[e.tipo] }}
+  {% if e.estado == 'ABIERTO' %}<span class="etiqueta alternativa_propuesta">Abierto</span>{% else %}<span class="etiqueta aceptado">Resuelto</span>{% endif %}</h1>
+
+<section class="tarjeta">
+  <dl class="datos">
+    <dt>Motivo</dt><dd>{{ e.motivo }}</dd>
+    <dt>Cliente</dt><dd>{% if e.cliente_id %}<a href="{{ url_for('trab_contacto', cli_id=e.cliente_id) }}">{{ e.empresa }}</a> · {{ e.representante }} · {{ e.telefono }}{% else %}—{% endif %}</dd>
+    <dt>Creado</dt><dd>{{ e.creado | fecha }}</dd>
+    {% if e.cotizacion %}<dt>Cotización</dt><dd><a href="{{ url_for('trab_cotizacion', cot_id=e.cotizacion.id) }}">{{ e.cotizacion.codigo }}</a> · {{ e.cotizacion.estado | estado }} · {{ e.cotizacion.total | soles }}</dd>{% endif %}
+    {% if e.pedido %}<dt>Pedido</dt><dd><a href="{{ url_for('trab_pedido', ped_id=e.pedido.id) }}">{{ e.pedido.codigo }}</a> · OC {{ e.pedido.oc_ref }} · {{ e.pedido.estado | estado }}</dd>{% endif %}
+  </dl>
+</section>
+
+<section class="tarjeta evidencia">
+  <h2>Evidencia</h2>
+  {% if e.tipo == 'DESCUENTO' %}
+    <p>El cliente pidió <strong>{{ ev.pct_solicitado }} %</strong> de descuento sobre un total actual de <strong>{{ ev.total_actual | soles }}</strong> (sin IGV).</p>
+    <p class="nota">El asistente no concede descuentos. Tope que puedes aprobar desde este panel: {{ '%g' | format(tope) }} %. Un porcentaje mayor lo define la directiva fuera del sistema.</p>
+  {% elif e.tipo == 'CREDITO' %}
+    <p>El cliente pidió pago a crédito a <strong>{{ ev.dias_solicitados }} días</strong>. Plazos que puedes aprobar: {{ ev.dias_permitidos | join(' o ') }} días.</p>
+  {% elif e.tipo == 'FALTANTE' %}
+    {% if ev.lineas %}
+    <div class="tabla-ancha"><table>
+      <thead><tr><th>Producto</th><th class="der">Pidió</th><th class="der">Disponible</th><th class="der">Faltante</th></tr></thead>
+      <tbody>{% for l in ev.lineas %}<tr><td><code>{{ l.sku }}</code></td><td class="der">{{ l.pedido }}</td><td class="der">{{ l.disponible }}</td><td class="der">{{ l.faltante }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% if ev.opcion_parcial %}
+      <p><strong>Opción de entrega parcial:</strong>
+        primero {% for x in ev.opcion_parcial.primera_entrega %}{{ x.cantidad }} × {{ x.sku }}{% if not loop.last %}, {% endif %}{% endfor %};
+        saldo de {% for x in ev.opcion_parcial.saldo %}{{ x.cantidad }} × {{ x.sku }}{% if not loop.last %}, {% endif %}{% endfor %}
+        tras una reposición <strong>sin fecha confirmada</strong>.</p>
+    {% else %}
+      <p class="aviso error">No hay unidades disponibles de ningún producto del pedido: no se puede ofrecer entrega parcial ahora.</p>
+    {% endif %}
+    {% if ev.alternativa_rechazada %}<p>El cliente rechazó la opción {{ 'parcial' if ev.alternativa_rechazada == 'PARCIAL' else 'esperar reposición' }}. Presenta la alternativa distinta.</p>{% endif %}
+    {% else %}
+      <p>El stock cambió mientras el cliente decidía sobre la entrega parcial. Revisa el pedido.</p>
+    {% endif %}
+  {% elif e.tipo == 'CANTIDAD_INUSUAL' %}
+    <p>Cantidad por encima del límite automático ({{ ev.limite }} unidades):
+      {% for sku, c in ev.solicitado.items() %}<strong>{{ c }} × {{ sku }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+  {% elif e.tipo == 'FUERA_CATALOGO' %}
+    <p>Producto solicitado fuera del catálogo: “{{ ev.descripcion }}”{% if ev.cantidad %} (cantidad: {{ ev.cantidad }}){% endif %}.</p>
+  {% elif e.tipo == 'FECHA_ENTREGA' %}
+    <p>El cliente pidió un plazo de entrega. Si puedes respaldarlo con información comercial válida, registra un rango aproximado. El asistente lo comunicará como estimación, nunca como fecha garantizada.</p>
+    {% if e.payload.plazo_estimado %}
+    <p><strong>Rango validado:</strong> {{ e.payload.plazo_estimado.min_dias }}–{{ e.payload.plazo_estimado.max_dias }} días {{ e.payload.plazo_estimado.unidad }}.</p>
+    {% endif %}
+  {% elif e.tipo == 'OC_NO_COINCIDE' %}
+    <p>La OC <strong>{{ ev.oc_ref }}</strong> no coincide con la cotización vigente. No se creó ningún pedido ni se separó stock.</p>
+    <ul class="lista">{% for d in ev.diferencias %}<li>{{ d | diferencia }}</li>{% endfor %}</ul>
+  {% else %}
+    <p>{{ ev.detalle or 'Sin detalle adicional.' }}</p>
+  {% endif %}
+</section>
+
+{% if e.estado == 'ABIERTO' %}
+{% if e.tipo == 'OC_NO_COINCIDE' %}
+<section class="tarjeta">
+  <h2>Registrar la OC corregida</h2>
+  {% if espera_entrega %}<p class="aviso atencion">OC corregida validada. Esperando la confirmación de entrega del cliente.</p>{% endif %}
+  {% if vigente %}
+  <p>Solicita al cliente una OC corregida. Transcribe sus cantidades y precios para compararlos con {{ vigente.numero }} v{{ vigente.version }}.</p>
+  <form method="post" action="{{ url_for('trab_oc_corregida', esc_id=e.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="cotizacion_id" value="{{ vigente.cotizacion_id }}">
+    <label>Medio de pago <select name="medio_pago" required>
+      {% if vigente.condicion_pago == 'credito' %}
+      <option value="CREDITO_{{ vigente.dias_credito }}">Crédito aprobado a {{ vigente.dias_credito }} días</option>
+      {% else %}
+      <option value="">Selecciona</option><option value="EFECTIVO">Efectivo</option><option value="TARJETA">Tarjeta</option>
+      {% endif %}
+    </select></label>
+    <div class="tabla-ancha"><table>
+      <thead><tr><th>Línea cotizada</th><th>Cantidad corregida</th><th>Precio corregido</th></tr></thead>
+      <tbody>{% for l in vigente.lineas %}
+      <tr><td><input type="hidden" name="sku" value="{{ l.sku }}">{{ l.sku }} · {{ l.cantidad }} × {{ l.precio_unitario | soles }}</td>
+        <td><input name="cantidad_oc" type="number" min="1" step="1" required aria-label="Cantidad de {{ l.sku }}"></td>
+        <td><input name="precio_oc" type="number" min="0" step="0.01" required aria-label="Precio de {{ l.sku }}"></td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% include "_entrega_oc.html" %}
+    <label>Referencia adicional o nota <textarea name="nota" rows="2" maxlength="500"></textarea></label>
+    <button class="primario">{{ 'Validar OC corregida y solicitar confirmación' if confirmar_entrega_oc else 'Validar OC corregida y registrar pedido' }}</button>
+  </form>
+  {% else %}<p>No hay una versión vigente de esa cotización. Revisa primero el expediente comercial.</p>{% endif %}
+</section>
+{% endif %}
+<section class="tarjeta decision">
+  <h2>Tu decisión</h2>
+  <form method="post" action="{{ url_for('trab_resolver', esc_id=e.id) }}" class="formulario-decision">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if e.tipo == 'DESCUENTO' %}
+    <label>Porcentaje a aprobar (máximo {{ '%g' | format(tope) }} %)
+      <input type="number" name="pct" step="0.5" min="0.5" max="{{ tope }}" inputmode="decimal"></label>
+    {% elif e.tipo == 'CREDITO' %}
+    <label>Días de crédito a aprobar
+      <select name="dias">{% for d in dias %}<option value="{{ d }}">{{ d }} días</option>{% endfor %}</select></label>
+    {% elif e.tipo == 'FECHA_ENTREGA' %}
+    <fieldset class="plazo-estimado">
+      <legend>Plazo orientativo desde la confirmación del pedido</legend>
+      <div class="rejilla">
+        <label>Mínimo (días)<input type="number" name="plazo_min_dias" min="1" max="90" required></label>
+        <label>Máximo (días)<input type="number" name="plazo_max_dias" min="1" max="90" required></label>
+        <label>Tipo de día<select name="plazo_unidad" required><option value="hábiles">Hábiles</option><option value="calendario">Calendario</option></select></label>
+      </div>
+      <p class="nota">Si no tienes una base para estimar, deja el caso abierto. El sistema no inventará un rango.</p>
+    </fieldset>
+    {% endif %}
+    <label>Nota {% if 'RECHAZAR' in e.decisiones %}<small>(obligatoria si rechazas; el cliente la podrá ver)</small>{% endif %}
+      <textarea name="nota" rows="3" maxlength="500"></textarea></label>
+    <div class="acciones">
+      {% for d in e.decisiones %}
+        {% if (d != 'PROPONER_PARCIAL' or ev.opcion_parcial) and (d != 'PROPONER_ESPERA' or not ev.alternativa_rechazada or ev.alternativa_rechazada != 'ESPERA') %}
+        <button type="submit" name="decision" value="{{ d }}" class="{{ 'secundario' if d == 'RECHAZAR' else 'primario' }}">{{ 'Registrar plazo estimado' if e.tipo == 'FECHA_ENTREGA' else etiquetas[d] }}</button>
+        {% endif %}
+      {% endfor %}
+    </div>
+  </form>
+</section>
+{% else %}
+<section class="tarjeta">
+  <h2>Resolución</h2>
+  <dl class="datos">
+    <dt>Decisión</dt><dd><strong>{{ etiquetas.get(e.decision, e.decision) }}</strong></dd>
+    <dt>Nota</dt><dd>{{ e.nota or '—' }}</dd>
+    <dt>Resuelto por</dt><dd>{{ e.resolutor or '—' }}</dd>
+    <dt>Fecha</dt><dd>{{ e.resuelto_en | fecha }}</dd>
+    {% if e.tipo == 'FECHA_ENTREGA' and e.payload.plazo_estimado %}
+    <dt>Plazo orientativo</dt><dd>{{ e.payload.plazo_estimado.min_dias }}–{{ e.payload.plazo_estimado.max_dias }} días {{ e.payload.plazo_estimado.unidad }} desde la confirmación.</dd>
+    {% endif %}
+  </dl>
+</section>
+{% endif %}
+{% endblock %}

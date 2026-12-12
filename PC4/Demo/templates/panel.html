@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC4 · SEGCAL</title><link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
+</head><body>
+<header><div class="ancho"><p>SEGCAL · PC4</p><h1>De la OC a la factura</h1>
+<p>{{ 'Entorno público de prueba. Usa únicamente datos y documentos ficticios.' if publico else 'Demostración integrada con datos sintéticos.' }}</p>
+{% set compartir = request.headers.get('X-PC4-Compartido') == '1' %}
+{% set comercial = '/comercial' if compartir else 'http://127.0.0.1:15000' %}
+{% set logistica = '/logistica' if compartir else 'http://127.0.0.1:18000' %}
+{% set finanzas = '/finanzas' if compartir else 'http://127.0.0.1:15001' %}
+{% macro enlace_agente(ruta, texto) -%}
+<a href="{{ ruta }}"{% if not compartir %} target="_blank" rel="noopener"{% endif %}>{{ texto }}</a>
+{%- endmacro %}
+<nav aria-label="Agentes">
+{{ enlace_agente(comercial ~ '/', 'Comercial') }}
+{{ enlace_agente(logistica ~ '/', 'Logística') }}
+{{ enlace_agente(finanzas ~ '/', 'Finanzas') }}
+</nav>
+</div></header>
+<main class="ancho">
+{% for mensaje in get_flashed_messages() %}<p class="aviso" role="status">{{ mensaje }}</p>{% endfor %}
+<div class="casos">
+{% for id, caso in casos.items() %}
+<article><h2>{{ 'Caso normal' if id == 'normal' else 'Excepción de precio' }}</h2>
+<p>{{ 'La OC trae el precio vigente de S/ 23 por par.' if id == 'normal' else 'La OC trae S/ 25 por par de la versión anterior. La versión vigente indica S/ 23.' }}</p>
+<dl>
+  <div><dt>OC</dt><dd>{{ caso.orden }}</dd></div>
+  <div><dt>Cotización evaluada</dt><dd>{{ caso.cotizacion }}</dd></div>
+  <div><dt>Pedido</dt><dd>{{ caso.pedido.codigo if caso.pedido else 'Por registrar' }}</dd></div>
+  <div><dt>Guía prevista</dt><dd>{{ caso.guia }}</dd></div>
+</dl>
+{% if not caso.entrega_pendiente %}
+<details>
+<summary>{{ 'Datos de entrega del pedido' if caso.pedido else 'Datos de entrega previstos' }}</summary>
+<dl>
+  <div><dt>Recibe</dt><dd>{{ caso.entrega.receptor or 'Por confirmar' }}</dd></div>
+  <div><dt>Dirección</dt><dd>{{ caso.entrega.direccion or 'Por confirmar' }}</dd></div>
+  <div><dt>Fecha y horario</dt><dd>{{ caso.entrega.fecha or 'Por confirmar' }}{% if caso.entrega.ventana %} · {{ caso.entrega.ventana }}{% endif %}</dd></div>
+  <div><dt>Teléfono de prueba</dt><dd>{{ caso.telefono or 'Sin teléfono registrado' }}</dd></div>
+</dl>
+</details>
+{% endif %}
+{% if caso.escalamiento %}
+<p class="aviso">Escalamiento ESC-{{ '%04d' | format(caso.escalamiento.id) }} · {{ 'Resuelto' if caso.escalamiento.estado == 'RESUELTO' else 'Abierto' }} · Diferencia de precio frente a v{{ caso.escalamiento.version }}.</p>
+<ul>{% for dif in caso.escalamiento.diferencias %}
+<li>{{ dif.sku }} · OC S/ {{ dif.en_oc }} · Cotización S/ {{ dif.cotizado }}</li>
+{% endfor %}</ul>
+{% endif %}
+{% if caso.factura %}<p class="factura">Factura de prueba {{ caso.factura[0] }} · S/ {{ '%.2f' | format(caso.factura[1] / 100) }}</p>{% endif %}
+{% if caso.renovar_cotizacion %}
+<p>La cotización de prueba expiró al aceptarse otro pedido. El panel preparará una nueva al ejecutar este caso.</p>
+{% endif %}
+<form method="post" action="{{ url_for('ejecutar', caso=id) }}">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+{% if caso.pedido %}
+  <button name="accion" value="corregir">Volver a verificar el expediente</button>
+{% elif caso.entrega_pendiente %}
+  <p class="aviso">La OC está en espera de confirmación de entrega en el perfil del cliente.</p>
+{% elif id == 'normal' %}
+  <button>Ejecutar caso normal</button>
+{% elif not caso.escalamiento or caso.renovar_cotizacion %}
+  <button>Probar precio anterior</button>
+{% elif caso.escalamiento %}
+  <button name="accion" value="corregir">Procesar OC corregida</button>
+{% endif %}
+</form>
+<div class="enlaces">
+{{ enlace_agente(comercial ~ '/copiloto/clientes/' ~ caso.cliente ~ '/documentos', 'Abrir expediente comercial') }}
+<a href="{{ url_for('muestra', caso=id) }}">Descargar OC de prueba (CSV)</a>
+<a href="{{ url_for('muestra_pdf', caso=id, tipo='oc') }}">Descargar OC de prueba (PDF)</a>
+{% if caso.pedido %}
+{{ enlace_agente(logistica ~ '/?oc=' ~ caso.orden ~ '#pedidos', 'Ver vínculo en Logística') }}
+{{ enlace_agente(finanzas ~ '/', 'Continuar en Finanzas') }}
+<a href="{{ url_for('muestra_pdf', caso=id, tipo='constancia') }}">Descargar constancia de aceptación (PDF)</a>
+{% endif %}
+</div>
+</article>
+{% endfor %}
+</div>
+</main></body></html>

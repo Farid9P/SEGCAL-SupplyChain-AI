@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: segcal
+      POSTGRES_PASSWORD: segcal
+      POSTGRES_DB: segcal
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U segcal -d segcal"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://segcal:segcal@db:5432/segcal
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      PYTHONPATH: /opt/sie-documentos
+    volumes:
+      - ./datos_prueba:/app/datos_prueba
+      - ../../Integracion SIE:/opt/sie-documentos:ro
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

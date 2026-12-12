@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block titulo %}Escalamientos{% endblock %}
+{% block contenido %}
+<h1>Escalamientos</h1>
+<p class="nota">Casos que el asistente no puede decidir solo. Cada decisión queda registrada con tu nombre en la bitácora.</p>
+<form method="get" class="filtros">
+  <label>Estado
+    <select name="estado">
+      {% for v, t in [('ABIERTO','Abiertos'),('RESUELTO','Resueltos'),('TODOS','Todos')] %}<option value="{{ v }}" {% if v == estado %}selected{% endif %}>{{ t }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Tipo
+    <select name="tipo">
+      <option value="">Todos</option>
+      {% for k, t in tipos.items() %}<option value="{{ k }}" {% if k == tipo %}selected{% endif %}>{{ t }}</option>{% endfor %}
+    </select>
+  </label>
+  <button class="primario" type="submit">Filtrar</button>
+</form>
+{% if filas %}
+<div class="tabla-ancha">
+<table>
+  <caption class="solo-lector">Escalamientos</caption>
+  <thead><tr><th>Código</th><th>Tipo</th><th>Cliente</th><th>Motivo</th><th>Creado</th><th>Estado</th><th></th></tr></thead>
+  <tbody>
+  {% for e in filas %}
+    <tr>
+      <td><strong>{{ e.codigo }}</strong></td>
+      <td><span class="etiqueta alternativa_pendiente">{{ tipos[e.tipo] }}</span></td>
+      <td>{{ e.empresa or '—' }}</td><td>{{ e.motivo }}</td><td>{{ e.creado | fecha }}</td>
+      <td>{% if e.estado == 'ABIERTO' %}<span class="etiqueta alternativa_propuesta">Abierto</span>{% else %}<span class="etiqueta aceptado">Resuelto · {{ e.decision | lower | replace('_', ' ') }}</span>{% endif %}</td>
+      <td><a href="{{ url_for('trab_escalamiento', esc_id=e.id) }}">{% if e.estado == 'ABIERTO' %}Resolver{% else %}Ver{% endif %}</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<section class="tarjeta"><p>No hay escalamientos con ese filtro.</p></section>
+{% endif %}
+{% endblock %}

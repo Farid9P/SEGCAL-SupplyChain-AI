@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block titulo %}Armar cotización{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('catalogo_publico') }}">← Catálogo</a></p>
+<section class="tarjeta cotizador-manual">
+  <span class="etiqueta">Cotizador · selección manual</span>
+  <h1>Elige productos y cantidades</h1>
+  <p>Agrega hasta ocho productos al borrador. El asistente revisará los precios y te guiará para emitir la cotización y continuar con el pedido.</p>
+  <form method="post" class="solicitud-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <fieldset id="solicitud-productos">
+      <legend>Productos del catálogo</legend>
+      {% for i in range(2) %}
+      <div class="producto-solicitud">
+        <label>Producto
+          <select name="sku" aria-label="Producto {{ i + 1 }}">
+            <option value="">Selecciona un producto</option>
+            {% for p in productos %}<option value="{{ p.sku }}" {% if p.sku == seleccionado and i == 0 %}selected{% endif %}>{{ p.descripcion }} · {{ p.categoria }}{% if p.talla and p.talla != 'Única' %} · {{ p.talla }}{% endif %}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Cantidad
+          <input type="number" name="cantidad" min="1" max="1000000" aria-label="Cantidad del producto {{ i + 1 }}">
+        </label>
+      </div>
+      {% endfor %}
+      <button class="secundario-azul agregar-producto" type="button">Agregar otro producto</button>
+    </fieldset>
+    <button class="primario" type="submit">Continuar con el asistente</button>
+  </form>
+</section>
+<template id="producto-solicitud-template">
+  <div class="producto-solicitud">
+    <label>Producto
+      <select name="sku" aria-label="Producto adicional">
+        <option value="">Selecciona un producto</option>
+        {% for p in productos %}<option value="{{ p.sku }}">{{ p.descripcion }} · {{ p.categoria }}{% if p.talla and p.talla != 'Única' %} · {{ p.talla }}{% endif %}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Cantidad
+      <input type="number" name="cantidad" min="1" max="1000000" aria-label="Cantidad del producto adicional">
+    </label>
+  </div>
+</template>
+<p class="nota">También puedes <a href="{{ url_for('asistente') if not usuario else url_for('cliente_chat') }}">decirle al chatbot qué necesitas</a>.</p>
+{% endblock %}

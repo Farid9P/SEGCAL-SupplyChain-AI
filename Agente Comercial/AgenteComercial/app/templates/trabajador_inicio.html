@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block titulo %}Panel del supervisor{% endblock %}
+{% block contenido %}
+<h1>Panel del supervisor</h1>
+<section class="resumen">
+  <div class="cifra {% if r.escalamientos %}alerta{% endif %}"><strong>{{ r.escalamientos }}</strong><span>escalamientos abiertos</span></div>
+  <div class="cifra"><strong>{{ r.vigentes }}</strong><span>cotizaciones vigentes</span></div>
+  <div class="cifra"><strong>{{ r.pedidos }}</strong><span>pedidos</span></div>
+  <div class="cifra {% if r.solicitudes_web %}alerta{% endif %}"><strong>{{ r.solicitudes_web }}</strong><span>solicitudes web pendientes</span></div>
+  <div class="cifra"><strong>{{ r.clientes }}</strong><span>clientes</span></div>
+  <div class="cifra {% if r.agotados %}alerta{% endif %}"><strong>{{ r.agotados }}</strong><span>productos agotados</span></div>
+</section>
+
+{% if r.solicitudes_web %}
+<section class="tarjeta"><h2>Solicitudes web pendientes</h2><p>Visitantes dejaron productos y sus datos de contacto. Revisa la solicitud y confirma disponibilidad y precios antes de responder.</p><a class="primario enlace-boton" href="{{ url_for('trab_solicitudes_web') }}">Revisar solicitudes</a></section>
+{% endif %}
+
+<section class="tarjeta">
+  <h2>Pendientes de tu decisión</h2>
+  {% if pendientes %}
+  <ul class="lista">
+    {% for e in pendientes %}
+    <li><a href="{{ url_for('trab_escalamiento', esc_id=e.id) }}"><strong>{{ e.codigo }}</strong></a>
+      · <span class="etiqueta alternativa_pendiente">{{ tipos[e.tipo] }}</span> · {{ e.empresa or 'Sin cliente' }} · {{ e.creado | fecha }}</li>
+    {% endfor %}
+  </ul>
+  <p><a href="{{ url_for('trab_escalamientos') }}">Ver todos los escalamientos abiertos</a></p>
+  {% else %}
+  <p>No hay escalamientos abiertos. Cuando el asistente no pueda decidir algo, aparecerá aquí.</p>
+  {% endif %}
+</section>
+{% endblock %}

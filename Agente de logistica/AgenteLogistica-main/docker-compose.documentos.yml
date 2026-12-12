@@ -1,0 +1,6 @@
+services:
+  app:
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_DOCUMENT_MODEL: ${OPENAI_DOCUMENT_MODEL:-gpt-5-mini}
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-5-mini}

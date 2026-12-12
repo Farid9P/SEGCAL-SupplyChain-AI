@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block titulo %}Conversación · {{ cliente.empresa }}{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('asesor_mensajes') }}">← Mensajes de clientes</a></p>
+<h1>Conversación con {{ cliente.empresa }}</h1>
+<section class="tarjeta">
+  <p><strong>Representante:</strong> {{ cliente.representante }} · <strong>Correo:</strong> {{ cliente.email }}</p>
+  <p class="nota">Canal directo del portal. Este contenido no se envía a OpenAI ni al copiloto interno.</p>
+  <div class="mensajes" id="mensajes" role="log" aria-live="polite">
+    {% for m in mensajes %}
+    <div class="burbuja {{ m.autor_rol }}"><span class="autor">{{ 'Cliente' if m.autor_rol == 'cliente' else 'Asesor SEGCAL' }}</span><p>{{ m.texto }}</p><small>{{ m.fecha | fecha }}</small></div>
+    {% else %}<p>Aún no hay mensajes en esta conversación.</p>{% endfor %}
+  </div>
+  <form method="post" class="entrada" data-typing="true">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="respuesta">Responder al cliente</label>
+    <textarea id="respuesta" name="texto" maxlength="{{ max_texto }}" rows="3" required placeholder="Escribe una respuesta"></textarea>
+    <button class="primario" type="submit">Enviar respuesta</button>
+  </form>
+</section>
+{% endblock %}

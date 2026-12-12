@@ -1,0 +1,19 @@
+# Secretos
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Datos: los Excel de prueba son FICTICIOS (se pueden subir). Los PDF reales NO.
+datos_prueba/ejemplo/
+datos_prueba/originales/
+*.pdf
+!datos_prueba/anonimos/*.pdf
+
+# Bases locales y salidas
+pgdata/
+salidas/
+.DS_Store

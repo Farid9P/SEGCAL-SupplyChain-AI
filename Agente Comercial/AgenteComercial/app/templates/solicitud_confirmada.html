@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block titulo %}Solicitud recibida{% endblock %}
+{% block contenido %}
+<section class="tarjeta confirmacion-solicitud">
+  <span class="vacio-icono" aria-hidden="true">✓</span>
+  <h1>Recibimos tu solicitud</h1>
+  <p>Tu referencia es <strong>{{ folio }}</strong>. Un trabajador revisará los datos y confirmará contigo precios y disponibilidad por los canales que compartiste.</p>
+  <p class="aviso atencion">Todavía no es una cotización ni un pedido aceptado. La confirmación requiere revisión del equipo.</p>
+  <a class="primario enlace-boton" href="{{ url_for('catalogo_publico') }}">Volver al catálogo</a>
+</section>
+{% endblock %}

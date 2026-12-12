@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titulo %}{{ s.folio }}{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('trab_solicitudes_web') }}">← Solicitudes web</a></p>
+<section class="tarjeta">
+  <h1>Solicitud {{ s.folio }}</h1>
+  <p><span class="etiqueta {{ s.estado|lower }}">{{ 'Nueva' if s.estado == 'NUEVA' else 'Atendida' }}</span></p>
+  <h2>Contacto</h2>
+  <dl class="datos">
+    <dt>Empresa</dt><dd>{{ s.empresa }}</dd><dt>RUC</dt><dd>{{ s.ruc }}</dd>
+    <dt>Representante</dt><dd>{{ s.representante }}</dd><dt>Dirección</dt><dd>{{ s.direccion }}</dd>
+    <dt>Teléfono</dt><dd><a href="tel:{{ s.telefono }}">{{ s.telefono }}</a></dd><dt>Correo</dt><dd><a href="mailto:{{ s.correo }}">{{ s.correo }}</a></dd>
+    <dt>Recibida</dt><dd>{{ s.creado|fecha }}</dd>
+  </dl>
+</section>
+<section class="tarjeta">
+  <h2>Productos solicitados</h2>
+  <div class="tabla-ancha"><table><thead><tr><th>Producto</th><th>Categoría</th><th>Variante</th><th>Unidad</th><th class="der">Cantidad solicitada</th></tr></thead>
+    <tbody>{% for p in s['items'] %}<tr><td>{{ p.descripcion }}</td><td>{{ p.categoria }}</td><td>{{ p.talla }}</td><td>{{ p.unidad }}</td><td class="der">{{ p.cantidad }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="nota">Los precios y la disponibilidad requieren confirmación humana. No se prometió fecha de entrega.</p>
+  {% if s.estado == 'NUEVA' %}<form method="post" action="{{ url_for('trab_atender_solicitud_web', solicitud_id=s.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="primario" type="submit">Marcar como atendida</button>
+  </form>{% else %}<p class="aviso ok">Atendida el {{ s.atendido_en|fecha }}.</p>{% endif %}
+</section>
+{% endblock %}

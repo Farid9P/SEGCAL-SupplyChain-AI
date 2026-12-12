@@ -1,0 +1,76 @@
+:root {
+  color-scheme: light;
+  --verde: #176b3a;
+  --verde-oscuro: #104d2a;
+  --verde-suave: #eaf5ec;
+  --amarillo: #f2c629;
+  --borde: #dce6dc;
+  --gris: #617267;
+  font-family: Inter, ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  color: #1c3025;
+  background: radial-gradient(ellipse at 75% 0%, #edf5df 0, transparent 34rem), #f5f8f3;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; line-height: 1.55; }
+a { color: var(--verde); text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid #d7a900; outline-offset: 3px; }
+.salto { position: absolute; top: -100px; left: 12px; z-index: 5; padding: 10px; background: white; }
+.salto:focus { top: 12px; }
+.ancho { width: min(1120px, calc(100% - 36px)); margin-inline: auto; }
+.barra {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px max(18px, calc((100vw - 1160px) / 2)); background: var(--verde-oscuro);
+  border-bottom: 4px solid var(--amarillo); color: #fff;
+}
+.marca { display: flex; align-items: center; gap: 11px; color: #fff; text-decoration: none; }
+.marca strong, .marca small { display: block; line-height: 1.2; }
+.marca strong { font-size: 18px; }
+.marca small { color: #e4eee5; font-size: 12px; margin-top: 3px; }
+.marca-logo {
+  position: relative; width: clamp(94px, 22vw, 155px); height: 50px; overflow: hidden;
+  border: 2px solid #fff; border-radius: 13px; background: #fff;
+}
+.marca-logo img { position: absolute; top: -60px; left: 50%; transform: translateX(-50%); width: 170px; height: 170px; }
+h1 { margin: 0 0 16px; font-size: clamp(24px, 3vw, 30px); color: var(--verde-oscuro); }
+h1::after { content: ""; display: block; margin-top: 8px; width: 48px; height: 4px; border-radius: 4px; background: var(--amarillo); }
+h2 { margin: 0 0 1rem; font-size: 1.25rem; }
+main { padding-block: 24px 34px; }
+.modo, dt { color: #465d55; font-size: .88rem; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 14px; }
+nav a { color: #145443; padding: 8px 12px; background: white; border: 1px solid #bbcfc5; border-radius: 5px; }
+nav [aria-current] { background: #145443; color: white; }
+.menu {
+  gap: 4px; padding-inline: max(16px, calc((100vw - 1120px) / 2)); margin: 0;
+  background: white; border-bottom: 1px solid var(--borde);
+}
+.menu a {
+  color: var(--gris); text-decoration: none; font-size: 14px; font-weight: 650;
+  padding: 13px 12px 10px; border: 0; border-radius: 0; border-bottom: 3px solid transparent;
+}
+.menu a:hover, .menu [aria-current] { color: var(--verde-oscuro); background: var(--verde-suave); }
+.menu [aria-current] { border-color: var(--amarillo); }
+section { margin-block: 12px; padding: clamp(14px, 2vw, 24px); background: white; border: 1px solid var(--borde); border-radius: 14px; }
+.indicadores > div { border: 1px solid var(--borde); background: #fff; border-radius: 12px; }
+.saldos, .documentos { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); }
+.saldos > div { padding: 12px; background: #f2f7f3; border-radius: 6px; }
+dd { margin: 3px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.saldos dd { font-size: 1.28rem; }
+.estado { display: inline-block; margin: 0; padding: 6px 9px; border-radius: 4px; font-weight: 700; font-size: .82rem; }
+.alerta, .aviso { color: #593706; background: #fff0cf; }
+.valido { color: #164b36; background: #def2e5; }
+.aviso { padding: 8px 12px; }
+.casilla input { display: inline; width: auto; }
+.acciones { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; }
+.acciones section { margin: 0; }
+label { display: block; font-size: .9rem; font-weight: 600; margin: 0 0 12px; }
+input, select { display: block; width: 100%; padding: 8px; margin-top: 4px; border: 1px solid #92aaa0; border-radius: 5px; font: inherit; }
+button, .boton { background: #145443; color: white; border: 1px solid transparent; border-radius: 5px; padding: 9px 12px; font: inherit; cursor: pointer; }
+.boton { display: inline-block; text-decoration: none; }
+.compartir-factura { margin-top: 16px; max-width: 430px; }
+header button, .secundario { color: #164b36; background: #e3f2e9; }
+.tabla { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid #d5e0da; }
+details { margin-block: 10px; }
+summary { cursor: pointer; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }

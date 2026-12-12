@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block titulo %}Pedido {{ p.codigo }}{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('trab_pedidos') }}">← Pedidos</a></p>
+<h1>Pedido SEGCAL {{ p.codigo }} <span class="etiqueta {{ p.estado | lower }}">{{ p.estado | estado }}</span></h1>
+<p class="acciones"><a class="primario enlace-boton" href="{{ url_for('descargar_pedido_pdf', ped_id=p.pedido_id) }}">Descargar pedido PDF</a>
+  <a class="secundario enlace-boton" href="{{ url_for('descargar_ot_segcal_pdf', ped_id=p.pedido_id) }}">Descargar OT SEGCAL</a></p>
+<section class="tarjeta">
+  <dl class="datos">
+    <dt>Cliente</dt><dd><a href="{{ url_for('trab_contacto', cli_id=p.cliente.id) }}">{{ p.cliente.empresa }}</a> · RUC {{ p.cliente.ruc }}</dd>
+    <dt>OC del cliente</dt><dd>{{ p.oc_ref }}</dd>
+    <dt>Cotización</dt><dd><a href="{{ url_for('trab_cotizacion', cot_id=p.cotizacion_id) }}">{{ p.cotizacion_codigo }}</a></dd>
+    <dt>Medio de pago registrado</dt><dd>{{ p.medio_pago | medio_pago }}</dd>
+    <dt>Registrado</dt><dd>{{ p.creado | fecha }}</dd>
+    <dt>Actualizado</dt><dd>{{ p.actualizado | fecha }}</dd>
+    <dt>Recibe según Comercial</dt><dd>{{ p.entrega.receptor or 'Por confirmar' }}</dd>
+    <dt>Dirección acordada</dt><dd>{{ p.entrega.direccion or 'Por confirmar' }}</dd>
+    <dt>Fecha acordada al registrar</dt><dd>{{ p.entrega.fecha | fecha if p.entrega.fecha else 'Por confirmar' }}</dd>
+    <dt>Horario de recepción</dt><dd>{{ p.entrega.ventana or 'Por confirmar' }}</dd>
+    {% if p.motivo %}<dt>Motivo</dt><dd>{{ p.motivo }}</dd>{% endif %}
+  </dl>
+</section>
+<div class="tabla-ancha"><table>
+  <caption class="solo-lector">Líneas del pedido</caption>
+  <thead><tr><th>Código de catálogo</th><th>SKU interno</th><th>Producto</th><th>Talla</th><th class="der">Pedido</th><th class="der">Separado</th><th class="der">Saldo</th><th class="der">Disponible hoy</th></tr></thead>
+  <tbody>{% for l in p.lineas %}<tr><td><code>{{ l.codigo_fuente or l.sku }}</code></td><td><code>{{ l.sku }}</code></td><td>{{ l.descripcion }}</td><td>{{ l.talla }}</td><td class="der">{{ l.cantidad }}</td><td class="der">{{ l.separado }}</td><td class="der">{{ l.faltante }}</td><td class="der">{{ l.disponible_hoy }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if p.estado == 'ACEPTADO_PARCIAL' %}
+<section class="tarjeta decision">
+  <h2>Saldo pendiente</h2>
+  <p>El cliente aceptó la entrega parcial. Cuando haya repuesto el stock, separa el saldo para completar el pedido. Es todo o nada: si falta stock, no se separa nada.</p>
+  <form method="post" action="{{ url_for('trab_completar_saldo', ped_id=p.pedido_id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="primario" type="submit">Completar saldo</button>
+  </form>
+</section>
+{% elif p.estado == 'EN_VALIDACION' and p.motivo == 'ESPERA_REPOSICION' %}
+<section class="tarjeta decision">
+  <h2>Pedido en espera de reposición</h2>
+  <p>Cuando haya unidades suficientes para completar todas las líneas, confirma el pedido. El sistema comprobará el stock y reservará todo o nada.</p>
+  <form method="post" action="{{ url_for('trab_completar_saldo', ped_id=p.pedido_id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="primario" type="submit">Confirmar pedido tras reposición</button>
+  </form>
+</section>
+{% endif %}
+{% if p.escalamientos %}
+<section class="tarjeta"><h2>Escalamientos relacionados</h2><ul class="lista">
+  {% for e in p.escalamientos %}<li><a href="{{ url_for('trab_escalamiento', esc_id=e.id) }}">ESC-{{ '%04d' % e.id }}</a> · {{ tipos[e.tipo] }} · {{ e.estado | lower }}</li>{% endfor %}
+</ul></section>
+{% endif %}
+{% endblock %}

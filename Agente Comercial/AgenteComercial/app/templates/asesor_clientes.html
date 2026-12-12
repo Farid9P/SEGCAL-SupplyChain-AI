@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block titulo %}Directorio de clientes{% endblock %}
+{% block contenido %}
+<h1>Directorio de clientes</h1>
+<p class="nota">Busca cuentas y contactos comerciales. Archivar oculta una ficha del listado activo, pero conserva cotizaciones, pedidos y bitácora; no suspende una cuenta del portal.</p>
+{% if usuario.rol == 'asesor' %}
+<details class="tarjeta">
+  <summary><strong>Agregar contacto</strong></summary>
+  <p>Registra una ficha para atender desde el copiloto. No crea cuenta ni contraseña del portal. La razón social y el RUC quedan sujetos a revisión del supervisor para cambios posteriores.</p>
+  <form method="post" action="{{ url_for('asesor_crear_contacto') }}" class="formulario-contacto">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Razón social o empresa <input name="empresa" required minlength="2" maxlength="120"></label>
+    <label>RUC <input name="ruc" required inputmode="numeric" pattern="[0-9]{11}" maxlength="11"></label>
+    <label>Representante <input name="representante" required minlength="2" maxlength="100"></label>
+    <label>Teléfono <input name="telefono" required maxlength="20" placeholder="+51 999 999 999"></label>
+    <label>Correo de contacto <input name="correo" type="email" maxlength="120"></label>
+    <label>Dirección <input name="direccion" required minlength="5" maxlength="200"></label>
+    <button class="primario" type="submit">Guardar contacto</button>
+  </form>
+</details>
+{% endif %}
+<form method="get" class="filtros">
+  <label>Buscar <input type="search" name="q" value="{{ q }}" maxlength="60" placeholder="empresa, RUC, representante o correo"></label>
+  <label>Mostrar <select name="estado"><option value="ACTIVOS" {% if estado == 'ACTIVOS' %}selected{% endif %}>Activos</option><option value="ARCHIVADOS" {% if estado == 'ARCHIVADOS' %}selected{% endif %}>Archivados</option><option value="TODOS" {% if estado == 'TODOS' %}selected{% endif %}>Todos</option></select></label>
+  <button class="primario" type="submit">Buscar</button>
+  {% if q or estado != 'ACTIVOS' %}<a href="{{ url_for('asesor_clientes') }}">Limpiar</a>{% endif %}
+</form>
+{% if filas %}
+<div class="tabla-ancha"><table>
+  <caption class="solo-lector">Directorio de clientes</caption>
+  <thead><tr><th>Empresa</th><th>RUC</th><th>Contacto</th><th>Correo</th><th>Teléfono</th><th>Pedidos</th><th>Estado</th><th>Acciones</th></tr></thead>
+  <tbody>{% for c in filas %}<tr>
+    <td><strong>{{ c.empresa }}</strong>{% if c.es_visitante %} <span class="etiqueta alternativa_pendiente">visitante</span>{% elif c.sintetico %} <span class="etiqueta supersedida">demo</span>{% endif %}{% if not c.cuenta_activa and not c.es_visitante %}<br><small>Sin acceso al portal</small>{% endif %}</td>
+    <td>{{ c.ruc }}</td><td>{{ c.representante }}</td><td>{{ c.email }}</td><td>{{ c.telefono }}</td><td>{{ c.n_ped }}</td>
+    <td>{% if c.archivado %}<span class="etiqueta vencida">Archivado</span>{% else %}<span class="etiqueta vigente">Activo</span>{% endif %}</td>
+    <td class="acciones-contacto">
+      {% if usuario.rol == 'asesor' %}<a class="secundario-azul" href="{{ url_for('asesor_atender_cliente', cliente_id=c.id) }}">Atender</a><a href="{{ url_for('asesor_editar_contacto', cliente_id=c.id) }}">Editar contacto</a>{% else %}<a href="{{ url_for('trab_contacto', cli_id=c.id) }}">Ver ficha</a>{% endif %}
+      <form method="post" action="{{ url_for('cambiar_archivo_contacto', cliente_id=c.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="accion" value="{{ 'restaurar' if c.archivado else 'archivar' }}">
+        <button class="secundario" type="submit">{{ 'Restaurar' if c.archivado else 'Archivar' }}</button>
+      </form>
+    </td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<section class="tarjeta"><p>No se encontraron contactos en este filtro.</p></section>{% endif %}
+{% endblock %}

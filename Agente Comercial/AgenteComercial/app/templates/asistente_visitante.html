@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block titulo %}Solicitud de cotización{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('raiz') }}">← Inicio</a></p>
+<section class="tarjeta asistente-visitante">
+  <span class="etiqueta">Asistente comercial · visitante</span>
+  <h1>Cuéntanos qué necesitas</h1>
+  <p>Para preparar tu solicitud, completa tus datos y los productos. Un trabajador revisará precios y disponibilidad; este formulario no genera una cotización ni un pedido aceptado.</p>
+  <p class="nota">Los datos se guardan en la base local de esta demostración para que el equipo los revise. No se envían a OpenAI, correo ni WhatsApp.</p>
+  <div class="mensajes bienvenida-visitante" aria-label="Mensaje del asistente">
+    <div class="burbuja bot"><span class="autor">Asistente</span><p>Hola. Si todavía no tienes cuenta, puedo dejar tus datos y productos al equipo comercial para que los revise. Necesito la información de contacto y las cantidades que estás solicitando.</p></div>
+  </div>
+  {% if errores.get('productos') %}<p class="aviso error" role="alert">{{ errores['productos'] }}</p>{% endif %}
+  <form method="post" class="solicitud-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <fieldset>
+      <legend>Datos de contacto</legend>
+      <div class="rejilla">
+        {% for nombre, etiqueta, tipo, auto in [('empresa','Empresa','text','organization'),('ruc','RUC (11 dígitos)','text','off'),('direccion','Dirección','text','street-address'),('telefono','Teléfono','tel','tel'),('representante','Representante','text','name'),('correo','Correo','email','email')] %}
+        <label>{{ etiqueta }}
+          <input type="{{ tipo }}" name="{{ nombre }}" value="{{ v.get(nombre, '') }}" autocomplete="{{ auto }}" required maxlength="200">
+          {% if errores.get(nombre) %}<span class="error">{{ errores[nombre] }}</span>{% endif %}
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <fieldset id="solicitud-productos">
+      <legend>Productos y cantidades solicitadas</legend>
+      <p class="nota">La cantidad se registra para revisar tu solicitud; no revela existencias del almacén.</p>
+      {% for i in range(2) %}
+      {% set seleccionado = seleccionados[i] if i < seleccionados|length else ('', '') %}
+      <div class="producto-solicitud">
+        <label>Producto
+          <select name="producto_id" aria-label="Producto {{ i + 1 }}">
+            <option value="">Selecciona un producto</option>
+            {% for p in productos %}<option value="{{ p.id }}" {% if p.id|string == seleccionado[0] %}selected{% endif %}>{{ p.descripcion }} · {{ p.categoria }}{% if p.talla and p.talla != 'Única' %} · {{ p.talla }}{% endif %}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Cantidad
+          <input type="number" name="cantidad" min="1" max="1000000" value="{{ seleccionado[1] }}" aria-label="Cantidad del producto {{ i + 1 }}">
+        </label>
+      </div>
+      {% endfor %}
+      <button class="secundario-azul agregar-producto" type="button">Agregar otro producto</button>
+    </fieldset>
+    <label class="aceptar-contacto"><input type="checkbox" name="acepta_contacto" required> Acepto que el equipo use estos datos para responder a esta solicitud.</label>
+    {% if errores.get('acepta_contacto') %}<span class="error">{{ errores['acepta_contacto'] }}</span>{% endif %}
+    <button class="primario" type="submit">Enviar solicitud al equipo</button>
+  </form>
+</section>
+<template id="producto-solicitud-template">
+  <div class="producto-solicitud">
+    <label>Producto
+      <select name="producto_id" aria-label="Producto adicional">
+        <option value="">Selecciona un producto</option>
+        {% for p in productos %}<option value="{{ p.id }}">{{ p.descripcion }} · {{ p.categoria }}{% if p.talla and p.talla != 'Única' %} · {{ p.talla }}{% endif %}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Cantidad
+      <input type="number" name="cantidad" min="1" max="1000000" aria-label="Cantidad del producto adicional">
+    </label>
+  </div>
+</template>
+{% if perfiles_demo %}
+<p class="nota"><a href="#perfil-demo">Elige un perfil de cliente para usar tu asistente personal</a>.</p>
+{% else %}
+<p class="nota">¿Ya tienes cuenta? <a href="{{ url_for('login') }}">Inicia sesión para usar tu asistente personal</a>.</p>
+{% endif %}
+{% endblock %}

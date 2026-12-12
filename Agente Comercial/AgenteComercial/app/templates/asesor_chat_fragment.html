@@ -1,0 +1,64 @@
+<section class="tarjeta" id="chat-asesor" aria-label="Copiloto interno para el asesor de SEGCAL">
+  <h2>Copiloto interno SEGCAL</h2>
+  <p>Te apoyo como asesor interno a crear cotizaciones, revisar o modificar sus líneas, validar órdenes de compra y registrar ventanas estimadas de entrega. Lo que escribes aquí es privado y no se envía al cliente.</p>
+  <details class="chat-plegable"><summary>Ejemplo: cambiar una fecha de entrega</summary>
+    <p>Escribe el código del documento, una fecha ISO o dos fechas y el motivo. Ejemplo: <code>actualiza fecha de pedido PED-0001 al 2026-12-20 motivo retraso del transporte</code>. Para una ventana: <code>cambia entrega de COT-0001-v1 desde 2026-12-20 hasta 2026-12-22 motivo proveedor confirmó el plazo</code>.</p>
+    <p class="nota">El motor valida el documento y las fechas; el cambio queda en el historial. Es una estimación, no una garantía.</p>
+  </details>
+  <div class="conversacion" aria-label="Conversación interna con el copiloto">
+    <div class="mensajes" role="log" aria-live="polite">
+      {% for m in chat_mensajes %}
+      <div class="burbuja {{ m.rol }}">
+        <span class="autor">{{ 'Asesor SEGCAL' if m.rol == 'asesor' else 'Copiloto interno' }}</span>
+        <p>{{ m.texto }}</p>
+      </div>
+      {% endfor %}
+      <span id="ultimo-asesor"></span>
+    </div>
+    <div class="controles">
+      {% if chat_op.botones %}
+      <details class="chat-plegable chat-opciones">
+        <summary>Opciones rápidas · {{ chat_op.botones|length }}</summary>
+        <form method="post" action="{{ url_for('asesor_chat_enviar', cliente_id=cliente.id) }}" data-typing="true">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="botones">{% for accion, etiqueta in chat_op.botones %}<button class="chip" type="submit" name="accion" value="{{ accion }}">{{ etiqueta }}</button>{% endfor %}</div>
+        </form>
+      </details>
+      {% endif %}
+      {% if chat_op.form %}
+      <form method="post" action="{{ url_for('asesor_chat_enviar', cliente_id=cliente.id) }}" class="oc-form" data-typing="true">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <h3>{{ 'Validar OC' if confirmar_entrega_oc else 'Validar OC y registrar pedido' }} · {{ chat_op.form.codigo }}</h3>
+        <p class="nota">Indica la referencia y los datos recibidos. Una diferencia con la cotización se escala. {% if confirmar_entrega_oc %}El folio PED se genera cuando el cliente confirma la entrega.{% else %}El folio PED se genera automáticamente.{% endif %}</p>
+        <label>Referencia de OC del cliente<input type="text" name="oc_ref" maxlength="40" required placeholder="ej. OC-2026-0147"></label>
+        <label>Medio de pago
+          <select name="medio_pago" required><option value="">Selecciona un medio de pago</option>{% for valor, etiqueta in chat_op.form.medios_pago %}<option value="{{ valor }}">{{ etiqueta }}</option>{% endfor %}</select>
+        </label>
+        <div class="tabla-ancha"><table><thead><tr><th>Línea</th><th>Cantidad en OC</th><th>Precio unitario en OC</th></tr></thead>
+          <tbody>{% for linea in chat_op.form.lineas %}
+          <tr><td><input type="hidden" name="sku" value="{{ linea.sku }}">{{ linea.descripcion }}<br><small>{{ linea.sku }} · cotizado: {{ linea.cantidad }} a {{ linea.precio }}</small></td>
+            <td><label class="solo-lector" for="asesor-oc-cant-{{ linea.i }}">Cantidad en OC para {{ linea.sku }}</label><input id="asesor-oc-cant-{{ linea.i }}" type="text" inputmode="numeric" name="cant_{{ linea.i }}" value="{{ linea.cantidad }}" required></td>
+            <td><label class="solo-lector" for="asesor-oc-precio-{{ linea.i }}">Precio OC para {{ linea.sku }}</label><input id="asesor-oc-precio-{{ linea.i }}" type="text" inputmode="decimal" name="precio_{{ linea.i }}" value="{{ linea.precio }}" required></td>
+          </tr>{% endfor %}</tbody>
+        </table></div>
+        {% if confirmar_entrega_oc %}{% include "_entrega_oc.html" %}{% endif %}
+        <div class="acciones"><button class="primario" type="submit" name="accion" value="oc_enviar">{{ 'Solicitar confirmación de entrega' if confirmar_entrega_oc else 'Validar OC y crear pedido' }}</button>
+          {% if chat_op.form.solicitar_credito_30 %}<button class="secundario" type="submit" name="accion" value="credito_30" formnovalidate>Solicitar crédito a 30 días</button>{% endif %}
+        </div>
+      </form>
+      {% endif %}
+      {% if chat_op.texto %}
+      <form method="post" action="{{ url_for('asesor_chat_enviar', cliente_id=cliente.id) }}" class="entrada" autocomplete="off" data-typing="true">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="solo-lector" for="texto-chat-asesor">Escribe al copiloto interno</label>
+        <input id="texto-chat-asesor" type="text" name="texto" maxlength="300" placeholder="{{ chat_op.texto }}" aria-label="Escribe al copiloto interno">
+        <button type="submit" class="primario">Enviar</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  <form method="post" action="{{ url_for('asesor_chat_reiniciar', cliente_id=cliente.id) }}" class="chat-reiniciar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="enlace-oscuro">Reiniciar este copiloto</button>
+  </form>
+</section>

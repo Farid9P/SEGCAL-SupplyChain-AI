@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block titulo %}{{ c.empresa }}{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('trab_contactos') }}">← Contactos</a></p>
+<h1>{{ c.empresa }}{% if c.archivado %} <span class="etiqueta vencida">Archivado</span>{% endif %}</h1>
+<section class="tarjeta"><dl class="datos">
+  <dt>RUC</dt><dd>{{ c.ruc }}</dd><dt>Dirección</dt><dd>{{ c.direccion }}</dd>
+  <dt>Teléfono</dt><dd>{{ c.telefono }}</dd><dt>Representante</dt><dd>{{ c.representante }}</dd>
+  <dt>{{ 'Correo de contacto' if c.es_visitante else 'Correo de acceso' }}</dt><dd>{{ c.email }}</dd>
+  {% if c.es_visitante %}<dt>Tipo de atención</dt><dd>Visitante · datos aceptados en el chatbot</dd>{% endif %}
+</dl></section>
+
+<section class="tarjeta">
+  <h2>Revisión de datos legales</h2>
+  <p>Solo el supervisor puede actualizar la razón social o el RUC. El cambio queda registrado en la bitácora.</p>
+  <form method="post" action="{{ url_for('trab_actualizar_datos_legales', cli_id=c.id) }}" class="formulario-contacto">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Razón social <input name="empresa" value="{{ c.empresa }}" required minlength="2" maxlength="120"></label>
+    <label>RUC <input name="ruc" value="{{ c.ruc }}" required inputmode="numeric" pattern="[0-9]{11}" maxlength="11"></label>
+    <button class="secundario" type="submit">Guardar datos legales</button>
+  </form>
+</section>
+
+<section class="tarjeta" id="documentos-pdf">
+  <h2>Documentos PDF de esta cuenta</h2>
+  <form method="post" action="{{ url_for('trab_cargar_documento', cli_id=c.id) }}" enctype="multipart/form-data" class="pdf-contacto" data-typing="true">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Tipo de documento
+      <select name="tipo_documento" required><option value="">Selecciona el tipo</option><option value="OT_CLIENTE">OT del cliente</option><option value="COTIZACION">Cotización de referencia</option></select>
+    </label>
+    <label>Adjunta un PDF digital<input type="file" name="documento_pdf" accept="application/pdf,.pdf" required></label>
+    <button type="submit" class="secundario">Adjuntar al expediente</button>
+    <small>Hasta 2 MB y 6 páginas. Se procesa localmente y no se envía a OpenAI; los PDF escaneados requieren transcripción.</small>
+  </form>
+  {% if archivos_pdf %}<ul class="lista">{% for archivo in archivos_pdf %}
+    <li><a href="{{ url_for('descargar_archivo_pdf', archivo_id=archivo.id) }}">{{ archivo.nombre_original }}</a> · {{ 'OT del cliente' if archivo.tipo == 'OT_CLIENTE' else 'Cotización de referencia' }} · {{ archivo.creado | fecha }}</li>
+  {% endfor %}</ul>{% else %}<p>Esta cuenta aún no tiene documentos adjuntos.</p>{% endif %}
+</section>
+
+<section class="tarjeta"><h2>Consulta de Finanzas</h2>
+  <p>La consulta informa una señal disponible; no autoriza crédito ni cambia condiciones comerciales.</p>
+  <form method="post" action="{{ url_for('trab_consultar_finanzas', cli_id=c.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secundario" type="submit">Consultar estado financiero</button></form>
+  {% if finanzas %}<div class="aviso {% if finanzas.fuente == 'NO_DISPONIBLE' %}nota{% elif finanzas.situacion == 'MOROSO' or finanzas.cerca_limite %}atencion{% else %}ok{% endif %}">
+    {% if finanzas.fuente == 'NO_DISPONIBLE' %}
+      <strong>Finanzas no disponible.</strong>
+      <p>No hay una conexión validada con Finanzas; no se puede confirmar la situación de pago ni una línea de crédito.</p>
+    {% else %}
+      <strong>{{ 'Escenario local sintético de prueba' if finanzas.fuente == 'LOCAL_SINTETICO' else 'Respuesta del Orquestador' }}.</strong>
+      <p>Situación: {{ finanzas.situacion }} · Línea: {{ finanzas.linea_credito }}{% if finanzas.linea_credito == 'ACTIVA' %} · Utilizado: {{ finanzas.utilizado | soles }} de {{ finanzas.limite | soles }} · Disponible: {{ finanzas.disponible | soles }}{% endif %}{% if finanzas.cerca_limite %} · Cerca del límite{% endif %}</p>
+      <small>Consultado: {{ finanzas.consultada_en | fecha }}</small>
+    {% endif %}
+  </div>{% endif %}
+</section>
+
+<section class="tarjeta"><h2>Cotizaciones</h2>
+{% if c.cotizaciones %}<ul class="lista">{% for x in c.cotizaciones %}
+  <li><a href="{{ url_for('trab_cotizacion', cot_id=x.id) }}">{{ x.codigo }}</a> · <span class="etiqueta {{ x.estado | lower }}">{{ x.estado | estado }}</span> · {{ x.total | soles }} · {{ x.creado | fecha }}</li>{% endfor %}</ul>
+{% else %}<p>Sin cotizaciones.</p>{% endif %}</section>
+
+<section class="tarjeta"><h2>Pedidos</h2>
+{% if c.pedidos %}<ul class="lista">{% for x in c.pedidos %}
+  <li><a href="{{ url_for('trab_pedido', ped_id=x.id) }}">{{ x.codigo }}</a> · OC {{ x.oc_ref }} · <span class="etiqueta {{ x.estado | lower }}">{{ x.estado | estado }}</span></li>{% endfor %}</ul>
+{% else %}<p>Sin pedidos.</p>{% endif %}</section>
+
+<section class="tarjeta"><h2>Escalamientos</h2>
+{% if c.escalamientos %}<ul class="lista">{% for x in c.escalamientos %}
+  <li><a href="{{ url_for('trab_escalamiento', esc_id=x.id) }}">{{ x.codigo }}</a> · {{ tipos[x.tipo] }} · {{ x.estado | lower }}</li>{% endfor %}</ul>
+{% else %}<p>Sin escalamientos.</p>{% endif %}</section>
+{% endblock %}

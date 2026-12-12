@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block titulo %}Reglas comerciales{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('trabajador_inicio') }}">← Panel del supervisor</a></p>
+<h1>Reglas comerciales</h1>
+<p>Controla si se pueden registrar nuevas solicitudes de descuento y crédito. Habilitar una solicitud solo permite enviarla a revisión: Gerencia conserva la decisión de aprobarla o rechazarla.</p>
+
+<section class="tarjeta">
+  <h2>Solicitudes de descuento</h2>
+  <p>Estado: <strong>{{ 'Habilitadas' if controles.DESCUENTO else 'Deshabilitadas' }}</strong></p>
+  <p class="nota">Al deshabilitarlas, el chat y los formularios dejan de ofrecer esta solicitud y el motor rechaza cualquier envío directo. No se altera el precio de las cotizaciones existentes.</p>
+  <form method="post" action="{{ url_for('trab_actualizar_reglas_comerciales') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="tipo" value="DESCUENTO">
+    <input type="hidden" name="habilitado" value="{{ '0' if controles.DESCUENTO else '1' }}">
+    <button class="{{ 'secundario' if controles.DESCUENTO else 'primario' }}" type="submit">{{ 'Deshabilitar nuevas solicitudes' if controles.DESCUENTO else 'Habilitar nuevas solicitudes' }}</button>
+  </form>
+</section>
+
+<section class="tarjeta">
+  <h2>Solicitudes de crédito</h2>
+  <p>Estado: <strong>{{ 'Habilitadas' if controles.CREDITO else 'Deshabilitadas' }}</strong></p>
+  <p class="nota">Al deshabilitarlas, el chat y los formularios dejan de ofrecer esta solicitud y el motor rechaza cualquier envío directo. No se modifican créditos ya aprobados ni pedidos registrados.</p>
+  <form method="post" action="{{ url_for('trab_actualizar_reglas_comerciales') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="tipo" value="CREDITO">
+    <input type="hidden" name="habilitado" value="{{ '0' if controles.CREDITO else '1' }}">
+    <button class="{{ 'secundario' if controles.CREDITO else 'primario' }}" type="submit">{{ 'Deshabilitar nuevas solicitudes' if controles.CREDITO else 'Habilitar nuevas solicitudes' }}</button>
+  </form>
+</section>
+
+{% if controles.actualizado_en %}<p class="nota">Último cambio: {{ controles.actualizado_en | fecha }}{% if controles.actualizado_por_email %} · {{ controles.actualizado_por_email }}{% endif %}. Cada modificación queda en la bitácora del supervisor.</p>{% else %}<p class="nota">Aún no se han cambiado estos controles. Ambos tipos de solicitud inician habilitados para conservar la configuración existente.</p>{% endif %}
+<p><a href="{{ url_for('trab_bitacora') }}?accion=CAMBIAR_CONTROL_COMERCIAL">Consultar los cambios en la bitácora</a></p>
+{% endblock %}

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Revisar constancia · Finanzas</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='finanzas.css') }}"></head>
+<body>
+{% include "_cabecera.html" %}
+<main class="ancho" id="contenido"><h1>Revisar constancia</h1>
+  <a href="{{ url_for('inicio', orden=doc.orden) }}">Volver al expediente</a><section>
+  <p class="modo">{{ proveedor }} · Indicador de lectura: {{ propuesta.confianza }}</p>
+  <p>Verifica los campos contra el PDF. El expediente corresponde a la OC {{ doc.orden }} y a la guía {{ doc.guia.id_guia }}.</p>
+  {% if propuesta.avisos %}<ul>{% for aviso in propuesta.avisos %}<li>{{ aviso }}</li>{% endfor %}</ul>{% endif %}
+  {% if propuesta.observaciones %}<p class="aviso">{{ propuesta.observaciones }}</p>{% endif %}
+  <form method="post" action="{{ url_for('decidir', orden=doc.orden) }}">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <input type="hidden" name="accion" value="conformidad">
+    <input type="hidden" name="comprobante_pdf" value="{{ comprobante }}">
+    <div class="acciones">
+      <label>Operador<input name="actor" maxlength="120" required value="{{ session.actor | default('') }}"></label>
+      <label>Referencia de constancia<input name="referencia" value="{{ propuesta.referencia }}" maxlength="120" required></label>
+      <label>ID de la OC<input name="orden_revisada" value="{{ propuesta.orden }}" required></label>
+      <label>Guía<input name="guia_revisada" value="{{ propuesta.id_guia }}" required></label>
+      <label>Persona que dio conformidad<input name="confirmante" value="{{ propuesta.confirmante }}" maxlength="120" required></label>
+      <label>Fecha de conformidad<input name="fecha" type="date" value="{{ propuesta.fecha }}" required></label>
+      {% for item in doc.pedido['items'] %}
+      <label>Cantidad aceptada · {{ item.sku }} ({{ item.cantidad }} pedida)
+        <input name="cantidad_{{ item.sku }}" type="number" min="0" step="any" required value="{{ propuesta.cantidades.get(item.sku | upper, '') }}">
+      </label>
+      {% endfor %}
+    </div>
+    <label class="casilla"><input type="checkbox" name="conforme_expreso" value="si" required> Revisé el PDF y el cliente declara conformidad expresa.</label>
+    <button type="submit">Guardar conformidad revisada</button>
+  </form>
+</section></main>
+</body></html>

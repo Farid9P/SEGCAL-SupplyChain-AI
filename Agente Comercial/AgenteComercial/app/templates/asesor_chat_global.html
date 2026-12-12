@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block titulo %}Elegir cliente · Copiloto{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('asesor_copiloto') }}">← Copiloto asesor</a></p>
+<h1>Copiloto conversacional del asesor</h1>
+<p>Escribe el nombre de la empresa, representante o correo. El copiloto buscará la cuenta y te llevará a sus cotizaciones.</p>
+<section class="tarjeta" aria-label="Chat para seleccionar cliente">
+  <div class="conversacion">
+    <div class="mensajes" role="log" aria-live="polite">
+      {% for m in mensajes %}<div class="burbuja {{ m.rol }}"><span class="autor">{{ 'Asesor' if m.rol == 'asesor' else 'Copiloto' }}</span><p>{{ m.texto }}</p></div>{% endfor %}
+      <span id="ultimo"></span>
+    </div>
+    <div class="controles">
+      {% if op.botones %}<form method="post" action="{{ url_for('asesor_chat_selector_enviar') }}" data-typing="true">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="botones">{% for accion, etiqueta in op.botones %}<button class="chip" type="submit" name="accion" value="{{ accion }}">{{ etiqueta }}</button>{% endfor %}</div>
+      </form>{% endif %}
+      <form method="post" action="{{ url_for('asesor_chat_selector_enviar') }}" class="entrada" autocomplete="off" data-typing="true">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="solo-lector" for="texto-cliente-asesor">Escribe el cliente</label>
+        <input id="texto-cliente-asesor" type="text" name="texto" maxlength="300" placeholder="{{ op.texto }}" aria-label="Escribe el cliente">
+        <button type="submit" class="primario">Enviar</button>
+      </form>
+    </div>
+  </div>
+  <form method="post" action="{{ url_for('asesor_chat_selector_reiniciar') }}" class="chat-reiniciar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="enlace-oscuro">Reiniciar selección</button>
+  </form>
+</section>
+{% endblock %}

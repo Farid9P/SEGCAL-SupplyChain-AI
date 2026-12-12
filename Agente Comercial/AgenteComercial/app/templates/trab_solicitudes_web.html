@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titulo %}Solicitudes web{% endblock %}
+{% block contenido %}
+<h1>Solicitudes web</h1>
+<p class="nota">Son consultas de visitantes sin cuenta. Revisa sus datos y contacta al cliente manualmente; no se convierten solas en cotizaciones.</p>
+<nav class="filtros" aria-label="Filtrar solicitudes">
+  {% for valor, texto in [('NUEVA','Pendientes'),('ATENDIDA','Atendidas'),('TODAS','Todas')] %}
+  <a class="{{ 'primario enlace-boton' if estado == valor else 'secundario-azul enlace-boton' }}" href="{{ url_for('trab_solicitudes_web', estado=valor) }}">{{ texto }}</a>
+  {% endfor %}
+</nav>
+{% if filas %}
+<div class="tabla-ancha"><table>
+  <caption class="solo-lector">Solicitudes de visitantes</caption>
+  <thead><tr><th>Referencia</th><th>Empresa</th><th>Representante</th><th>Contacto</th><th>Estado</th><th>Fecha</th><th></th></tr></thead>
+  <tbody>{% for s in filas %}<tr>
+    <td><strong>{{ s.folio }}</strong></td><td>{{ s.empresa }}</td><td>{{ s.representante }}</td>
+    <td>{{ s.correo }}<br>{{ s.telefono }}</td><td><span class="etiqueta {{ s.estado|lower }}">{{ 'Nueva' if s.estado == 'NUEVA' else 'Atendida' }}</span></td>
+    <td>{{ s.creado|fecha }}</td><td><a href="{{ url_for('trab_solicitud_web', solicitud_id=s.id) }}">Revisar</a></td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<section class="tarjeta"><p>No hay solicitudes en esta vista.</p></section>{% endif %}
+{% endblock %}

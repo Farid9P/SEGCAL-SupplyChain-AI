@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block titulo %}Catálogo{% endblock %}
+{% block contenido %}
+<h1>Catálogo de productos</h1>
+<form method="get" class="filtros">
+  <label>Buscar <input type="search" name="q" value="{{ q }}" maxlength="60" placeholder="guante, casco, mandil…"></label>
+  <label>Categoría
+    <select name="categoria">
+      <option value="">Todas</option>
+      {% for c in categorias %}<option value="{{ c }}" {% if c == cat %}selected{% endif %}>{{ c }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Talla / variante
+    <select name="talla">
+      <option value="">Todas</option>
+      {% for t in tallas %}<option value="{{ t }}" {% if t == talla %}selected{% endif %}>{{ t }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Unidad
+    <select name="unidad">
+      <option value="">Todas</option>
+      {% for u in unidades %}<option value="{{ u }}" {% if u == unidad %}selected{% endif %}>{{ u }}</option>{% endfor %}
+    </select>
+  </label>
+  <button class="primario" type="submit">Filtrar</button>
+  {% if q or cat or talla or unidad %}<a href="{{ url_for('catalogo_publico') }}">Limpiar</a>{% endif %}
+</form>
+<p class="nota">Busca por nombre, tipo, color descrito, talla o unidad. El catálogo no muestra precios ni cantidades de stock.</p>
+
+{% if productos %}
+<section class="productos-grid" aria-label="Productos del catálogo">
+  {% for p in productos %}
+    <article class="producto-card">
+      <span class="producto-acento" aria-hidden="true"></span>
+      <p class="producto-categoria">{{ p.categoria }}</p>
+      <h2>{{ p.descripcion }}</h2>
+      {% if p.variantes | length > 1 %}
+      <details class="variantes-catalogo">
+        <summary>Elegir talla o variante ({{ p.variantes | length }})</summary>
+        <ul class="lista">
+        {% for v in p.variantes %}
+          <li>{% if v.talla %}{{ v.talla }}{% else %}{{ v.descripcion }}{% endif %}
+            <a class="producto-consulta" href="{{ url_for('cotizar_manual', producto=v.id) }}">Agregar <span aria-hidden="true">→</span></a>
+          </li>
+        {% endfor %}
+        </ul>
+      </details>
+      {% else %}
+        {% set v = p.variantes[0] %}
+        {% if v.talla and v.talla != 'Única' %}<p class="producto-variante">Talla / variante: <strong>{{ v.talla }}</strong></p>{% endif %}
+        <a class="producto-consulta" href="{{ url_for('cotizar_manual', producto=v.id) }}">Agregar a cotización <span aria-hidden="true">→</span></a>
+      {% endif %}
+    </article>
+  {% endfor %}
+  </section>
+<p class="resultado-catalogo">{{ productos | length }} productos · {{ total_variantes }} variantes encontradas</p>
+{% else %}
+<section class="tarjeta estado-vacio"><span class="vacio-icono" aria-hidden="true">⌕</span><h2>No encontramos productos</h2><p>Prueba con otra palabra o quita los filtros.</p><a class="secundario enlace-boton" href="{{ url_for('catalogo_publico') }}">Ver todo el catálogo</a></section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block titulo %}Stock{% endblock %}
+{% block contenido %}
+<h1>Stock</h1>
+<p class="aviso-datos aviso-demo" role="note"><span class="aviso-icono" aria-hidden="true">i</span><span><strong>Existencias ficticias para pruebas.</strong> No corresponden al inventario real de SEGCAL. Físico = registrado; separado = comprometido en el sistema de demostración.</span></p>
+<section class="tarjeta">
+  {% if logistica_conectada %}<p>La columna de Logística muestra disponibilidad consultada por producto; caché de {{ logistica_cache_segundos }} segundos.</p>
+  {% else %}<p class="aviso atencion">Logística no está conectada. La columna externa no contiene datos actuales.</p>{% endif %}
+  <a class="secundario enlace-boton" href="{{ url_for('trab_stock', q=q or None, filtro=filtro or None, actualizar_stock=1) }}">Actualizar disponibilidad de todo el catálogo</a>
+</section>
+<form method="get" class="filtros">
+  <label>Buscar <input type="search" name="q" value="{{ q }}" maxlength="60" placeholder="código o producto"></label>
+  <label>Mostrar
+    <select name="filtro">
+      {% for v, t in [('','Todos'),('agotado','Agotados'),('bajo','Stock bajo (≤ ' ~ umbral ~ ')'),('separado','Con unidades separadas')] %}<option value="{{ v }}" {% if v == filtro %}selected{% endif %}>{{ t }}</option>{% endfor %}
+    </select></label>
+  <button class="primario" type="submit">Filtrar</button>
+</form>
+{% if filas %}
+<div class="tabla-ancha"><table>
+  <caption class="solo-lector">Stock por producto</caption>
+  <thead><tr><th>Código de catálogo</th><th>SKU interno</th><th>Producto</th><th>Talla</th><th class="der">Físico local de demo</th><th class="der">Separado local</th><th class="der">Disponible local</th><th class="der">Disponible en Logística</th><th>Reposición</th></tr></thead>
+  <tbody>
+  {% for f in filas %}
+    <tr data-sku="{{ f.sku }}"><td><code>{{ f.codigo_fuente or f.sku }}</code></td><td><code>{{ f.sku }}</code></td><td>{{ f.descripcion }}</td><td>{{ f.talla }}</td>
+      <td class="der">{{ f.fisico }}</td><td class="der">{{ f.separado }}</td>
+      <td class="der">{% if f.disponible <= 0 %}<span class="etiqueta agotado">Agotado</span>{% elif f.disponible <= umbral %}<span class="etiqueta alternativa_pendiente">{{ f.disponible }} · bajo</span>{% else %}{{ f.disponible }}{% endif %}</td>
+      <td class="der">{% if f.stock_logistica.estado == 'DISPONIBLE' %}{{ f.stock_logistica.disponible }}{% elif f.stock_logistica.estado == 'AGOTADO' %}<span class="etiqueta agotado">0 · agotado</span>{% elif f.stock_logistica.fuente == 'SIN_MAPEO' %}<span class="nota">Sin equivalencia</span>{% else %}<span class="nota">No disponible</span>{% endif %}{% if f.stock_logistica.cache %}<small> · caché</small>{% endif %}</td>
+      <td><form method="post" action="{{ url_for('trab_reponer') }}" class="en-linea">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="sku" value="{{ f.sku }}">
+        <input type="number" name="cantidad" min="1" step="1" aria-label="Cantidad solicitada para {{ f.sku }}" required>
+        <input type="text" name="motivo" maxlength="300" aria-label="Motivo de reposición para {{ f.sku }}" placeholder="Motivo (opcional)">
+        <button class="secundario-azul" type="submit">Solicitar reposición</button></form></td></tr>
+  {% endfor %}
+  </tbody></table></div>
+<p class="nota">{{ filas | length }} producto(s). La solicitud queda registrada para seguimiento de Logística. El envío al agente requiere conexión con el Orquestador; el inventario no cambia hasta confirmar la recepción.</p>
+{% else %}<section class="tarjeta"><p>No hay productos con ese criterio.</p></section>{% endif %}
+
+<section class="tarjeta" id="solicitudes-reposicion"><h2>Solicitudes de reposición</h2>
+{% if solicitudes_reposicion %}<div class="tabla-ancha"><table><thead><tr><th>Solicitud</th><th>Producto</th><th>Cantidad solicitada</th><th>Motivo</th><th>Estado</th><th>Solicitó</th><th>Fecha</th></tr></thead><tbody>
+{% for s in solicitudes_reposicion %}<tr id="solicitud-{{ s.codigo }}"><td><strong>{{ s.codigo }}</strong></td><td>{{ s.descripcion }} · <code>{{ s.sku }}</code>{% if s.talla %} · {{ s.talla }}{% endif %}</td><td>{{ s.cantidad }}</td><td>{{ s.motivo or '—' }}</td><td>{{ s.estado | lower }}</td><td>{{ s.solicitada_por_email }}</td><td>{{ s.creada | fecha }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p>Aún no hay solicitudes de reposición.</p>{% endif %}
+</section>
+{% endblock %}

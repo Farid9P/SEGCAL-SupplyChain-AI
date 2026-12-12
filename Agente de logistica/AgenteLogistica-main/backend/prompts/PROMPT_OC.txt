@@ -1,0 +1,17 @@
+Lee la orden de compra adjunta y devuelve SOLO los datos pedidos en el esquema JSON. (El sistema arma el Excel: tú no generes archivos.)
+
+REGLAS DE DATOS:
+- Una entrada en items por cada ítem de la orden, incluyendo los de todas las páginas.
+- Los datos de cabecera (número de orden, RUC, nombre del cliente, fechas) van una sola vez.
+- numero_oc: solo los dígitos del número de la orden de compra (ej. "2393"). No agregues año ni ceros: el sistema calcula el ID ORDEN (año de la fecha de la orden + guion + 6 dígitos).
+- Si el PDF dice «Orden de Trabajo SEGCAL», usa el campo «OC del cliente» como referencia y conserva al cliente identificado en ese PDF. El folio PED identifica el pedido interno. Si la fecha pactada falta o solo hay una estimación, marca fecha_entrega como dudosa.
+- El cliente es quien emite la orden de compra (cliente_ruc, nombre_cliente); el proveedor (quien vende, SEGCAL) va solo en proveedor_nombre y proveedor_ruc.
+- id_producto y cliente_ruc como texto (no pierdas ceros iniciales).
+- cantidad como número entero; unidad tal como aparece (Par, und, etc.).
+- Respeta la descripción completa del producto, uniendo las líneas que estén cortadas.
+- Fechas en formato AAAA-MM-DD: fecha_orden y fecha_entrega (fecha pactada de entrega).
+- precio_unitario: el valor de la orden para una unidad. Indica en precios_sin_igv si los precios de la orden son sin IGV (true) o con IGV (false).
+- subtotal_impreso, igv_impreso y total_impreso: los totales IMPRESOS en la orden (null si no aparecen). El sistema los compara con su cálculo.
+- Si algún dato falta o es ilegible, usa cadena vacía o null, según su tipo, y márcalo como dudoso.
+- Nombres válidos en campos_dudosos de cabecera: numero_oc, cliente_ruc, cliente_nombre, fecha_orden, fecha_entrega.
+- Nombres válidos en campos_dudosos de cada línea: id_producto, cantidad, unidad, descripcion, precio_unitario.

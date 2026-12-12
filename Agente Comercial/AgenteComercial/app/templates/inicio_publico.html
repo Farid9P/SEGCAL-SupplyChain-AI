@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block titulo %}Inicio{% endblock %}
+{% block contenido %}
+<section class="portada-publica">
+  <div class="portada-texto">
+    <p class="sobrelinea">SEGCAL · Seguridad y calidad</p>
+    <h1>Equipos para trabajar con confianza</h1>
+    <p>Explora el catálogo y cotiza conversando con el asistente o eligiendo productos por tu cuenta. El sistema crea la cotización y continúa con tu pedido cuando se cumplen las reglas comerciales.</p>
+    <div class="acciones">
+      <a class="primario enlace-boton" href="{{ url_for('catalogo_publico') }}">Ver catálogo</a>
+      <a class="secundario-verde enlace-boton" href="{{ url_for('asistente') }}">Hablar con el asistente</a>
+      <a class="secundario enlace-boton" href="{{ url_for('cotizar_manual') }}">Armar cotización</a>
+    </div>
+  </div>
+  <div class="portada-datos">
+    <span class="portada-icono" aria-hidden="true">✓</span>
+    <h2>Atención comercial</h2>
+    <p>Con una cuenta podrás consultar tus cotizaciones y pedidos. Como visitante, también puedes preparar una cotización y continuar con el pedido desde el chatbot.</p>
+  </div>
+</section>
+<section class="tarjeta nota-publica">
+  <h2>¿Cómo empiezo?</h2>
+  <div class="pasos-publicos">
+    <div><strong>1</strong><p>Busca el producto y sus variantes en el catálogo.</p></div>
+    <div><strong>2</strong><p>{{ 'Elige un perfil de prueba o continúa como visitante.' if perfiles_demo else 'Inicia sesión, crea una cuenta de cliente o continúa como visitante.' }}</p></div>
+    <div><strong>3</strong><p>El asistente crea tu cotización y registra el pedido cuando corresponde; las excepciones pasan al equipo comercial.</p></div>
+  </div>
+</section>
+<section class="tarjeta nota-publica">
+  <h2>Base para futuras áreas</h2>
+  <p>El agente actual atiende el proceso comercial. Su registro permite incorporar asistentes de logística y finanzas por separado cuando estén definidos y validados.</p>
+</section>
+{% endblock %}

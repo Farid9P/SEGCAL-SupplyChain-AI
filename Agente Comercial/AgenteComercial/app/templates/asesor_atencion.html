@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block titulo %}Atención · {{ cliente.empresa }}{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('asesor_copiloto') }}">← Copiloto asesor</a> · <a href="{{ url_for('asesor_clientes') }}">Directorio</a></p>
+<h1>Chat de atención</h1>
+<section class="tarjeta">
+  <div class="encabezado-seccion">
+    <div>
+      <h2>{{ cliente.empresa }}{% if cliente.es_visitante %} <span class="etiqueta alternativa_pendiente">visitante</span>{% elif cliente.sintetico %} <span class="etiqueta supersedida">demo</span>{% endif %}</h2>
+      <p class="nota">Atención interna SEGCAL. El copiloto te ayuda a preparar cotizaciones y validar órdenes de compra; las decisiones siguen en el motor comercial.</p>
+    </div>
+    <a class="secundario enlace-boton" href="{{ url_for('asesor_documentos_cliente', cliente_id=cliente.id) }}">Gestión comercial · cotizaciones, pedidos y PDF</a>
+  </div>
+  <dl class="datos">
+    <dt>Representante</dt><dd>{{ cliente.representante }}</dd>
+    <dt>Correo</dt><dd>{{ cliente.email }}</dd>
+    <dt>Teléfono</dt><dd>{{ cliente.telefono }}</dd>
+  </dl>
+</section>
+
+{% include "asesor_chat_fragment.html" %}
+
+{% if flujo_clientes_activo %}
+<section class="tarjeta" id="chat-cliente-asesor" aria-label="Mensajes entre el asesor y el cliente">
+  <h2>Conversación con el cliente</h2>
+  {% if tiene_portal %}
+    <p>Este canal es directo entre la cuenta del cliente y el equipo asesor. No pasa por OpenAI ni por el copiloto interno.</p>
+    <div class="mensajes" role="log" aria-live="polite">
+      {% for m in mensajes_cliente_asesor %}
+      <div class="burbuja {{ m.autor_rol }}">
+        <span class="autor">{{ 'Cliente' if m.autor_rol == 'cliente' else 'Asesor SEGCAL' }}</span>
+        <p>{{ m.texto }}</p><small>{{ m.fecha | fecha }}</small>
+      </div>
+      {% else %}<p>Aún no hay mensajes en esta conversación.</p>{% endfor %}
+      <span id="fin-mensajes-cliente"></span>
+    </div>
+    <form method="post" action="{{ url_for('asesor_mensaje_cliente', cliente_id=cliente.id) }}" class="entrada" data-typing="true">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="solo-lector" for="respuesta-cliente">Responder al cliente</label>
+      <textarea id="respuesta-cliente" name="texto" maxlength="1000" rows="3" required placeholder="Escribe una respuesta para el cliente"></textarea>
+      <button class="primario" type="submit">Enviar respuesta</button>
+    </form>
+  {% else %}
+    <p class="nota">Este contacto no tiene una cuenta activa del portal, así que no puede recibir mensajes por este canal.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block titulo %}Revisar OC · {{ cliente.empresa }}{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('asesor_documentos_cliente', cliente_id=cliente.id) }}">← Volver a documentos del cliente</a></p>
+<h1>Revisar orden de compra</h1>
+<section class="tarjeta">
+  <p>{{ cliente.empresa }} · {{ cotizacion.numero }} v{{ cotizacion.version }}</p>
+  <p class="nota">{{ origen }} · Indicador de lectura: {{ confianza }}. Verifica las líneas contra la OC antes de confirmar.</p>
+  {% if avisos %}<ul>{% for aviso in avisos %}<li>{{ aviso }}</li>{% endfor %}</ul>{% endif %}
+  <form method="post" action="{{ url_for('asesor_registrar_oc', cliente_id=cliente.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="cotizacion_id" value="{{ cotizacion.cotizacion_id }}">
+    <label>Referencia de OC<input name="oc_ref" value="{{ referencia }}" maxlength="40" required></label>
+    <label>RUC leído o verificado · Cliente {{ cliente.ruc }}<input name="ruc_revisado" value="{{ ruc }}" maxlength="20" {% if cliente.ruc %}required{% endif %}></label>
+    {% include "_entrega_oc.html" %}
+    <label>Medio de pago<select name="medio_pago" required>
+      <option value="">Seleccionar</option>
+      {% if cotizacion.condicion_pago == 'credito' and cotizacion.dias_credito %}
+      <option value="CREDITO_{{ cotizacion.dias_credito }}" {% if pago == 'CREDITO_' ~ cotizacion.dias_credito %}selected{% endif %}>Crédito aprobado a {{ cotizacion.dias_credito }} días</option>
+      {% else %}
+      <option value="TARJETA" {% if pago == 'TARJETA' %}selected{% endif %}>Tarjeta</option>
+      <option value="EFECTIVO" {% if pago == 'EFECTIVO' %}selected{% endif %}>Efectivo</option>
+      {% endif %}
+    </select></label>
+    <div class="tabla-ancha"><table><thead><tr><th>SKU</th><th>Cantidad</th><th>Precio unitario</th><th>Stock consultado</th></tr></thead>
+      <tbody>{% for fila in filas %}<tr>
+        <td><input name="sku" value="{{ fila.sku }}" maxlength="80" aria-label="SKU de la línea {{ loop.index }}">
+          {% if fila.descripcion %}<small>{{ fila.descripcion }}</small>{% endif %}
+          {% if fila.dudosos %}<small>Revisar: {{ fila.dudosos | join(', ') }}</small>{% endif %}</td>
+        <td><input name="cantidad_oc" value="{{ fila.cantidad }}" type="number" min="1" step="1" aria-label="Cantidad de la línea {{ loop.index }}"></td>
+        <td><input name="precio_oc" value="{{ fila.precio }}" type="number" min="0" step="0.01" aria-label="Precio de la línea {{ loop.index }}"></td>
+        <td>{% if fila.stock and fila.stock.disponible is not none %}{{ fila.stock.disponible }} disponibles · {{ fila.stock.fuente }}{% if fila.comparacion_stock %}<br>{{ fila.comparacion_stock }}{% endif %}{% else %}Sin coincidencia de stock{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="nota">Deja vacíos los tres campos de una línea para omitirla. Completa una fila en blanco y vuelve a consultar stock para añadir otra.</p>
+    <button class="secundario" formaction="{{ url_for('asesor_revisar_archivo_oc', cliente_id=cliente.id) }}" formnovalidate>Volver a consultar stock</button>
+    <button class="primario">{{ 'Validar OC y solicitar confirmación' if confirmar_entrega_oc else 'Validar OC y registrar pedido' }}</button>
+  </form>
+</section>
+{% endblock %}

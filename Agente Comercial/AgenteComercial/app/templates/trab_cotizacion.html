@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block titulo %}Cotización {{ c.codigo }}{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('trab_cotizaciones') }}">← Cotizaciones</a></p>
+<h1>Cotización {{ c.codigo }} <span class="etiqueta {{ c.estado | lower }}">{{ c.estado | estado }}</span></h1>
+<p class="acciones"><a class="primario enlace-boton" href="{{ url_for('descargar_cotizacion_pdf', cot_id=c.cotizacion_id) }}">Descargar cotización PDF</a>
+  {% if c.pedido_id %}<a class="secundario enlace-boton" href="{{ url_for('descargar_pedido_pdf', ped_id=c.pedido_id) }}">Descargar pedido PDF</a>
+  <a class="secundario enlace-boton" href="{{ url_for('descargar_ot_segcal_pdf', ped_id=c.pedido_id) }}">Descargar OT SEGCAL</a>{% endif %}</p>
+<section class="tarjeta">
+  <dl class="datos">
+    <dt>Cliente</dt><dd><a href="{{ url_for('trab_contacto', cli_id=c.cliente.id) }}">{{ c.cliente.empresa }}</a> · RUC {{ c.cliente.ruc }}</dd>
+    <dt>Creada</dt><dd>{{ c.creado | fecha }}</dd>
+    <dt>Vigente hasta</dt><dd>{{ c.vigente_hasta | fecha }}</dd>
+    <dt>Condición de pago</dt><dd>{% if c.condicion_pago == 'credito' %}Crédito a {{ c.dias_credito }} días{% else %}Contado{% endif %}</dd>
+    {% if c.pedido_id %}<dt>Pedido SEGCAL</dt><dd><a href="{{ url_for('trab_pedido', ped_id=c.pedido_id) }}">{{ c.pedido_codigo }}</a></dd><dt>OC del cliente</dt><dd>{{ c.oc_ref }}</dd>{% endif %}
+  </dl>
+</section>
+<div class="tabla-ancha"><table>
+  <caption class="solo-lector">Líneas de la cotización</caption>
+  <thead><tr><th>Código de catálogo</th><th>SKU interno</th><th>Producto</th><th>Talla</th><th class="der">Cant.</th><th class="der">Precio unit.</th><th class="der">Subtotal</th><th class="der">Disponible hoy</th></tr></thead>
+  <tbody>{% for l in c.lineas %}<tr><td><code>{{ l.codigo_fuente or l.sku }}</code></td><td><code>{{ l.sku }}</code></td><td>{{ l.descripcion }}</td><td>{{ l.talla }}</td><td class="der">{{ l.cantidad }}</td><td class="der">{{ l.precio_unitario | soles }}</td><td class="der">{{ l.subtotal | soles }}</td><td class="der">{{ l.disponible_hoy }}</td></tr>{% endfor %}</tbody>
+</table></div>
+<section class="tarjeta totales"><dl class="datos">
+  <dt>Subtotal</dt><dd>{{ c.subtotal | soles }}</dd>
+  {% if c.descuento_pct %}<dt>Descuento aprobado</dt><dd>{{ c.descuento_pct }} %</dd>{% endif %}
+  <dt><strong>Total</strong></dt><dd><strong>{{ c.total | soles }}</strong> <small>(sin IGV)</small></dd>
+</dl></section>
+{% if c.versiones | length > 1 %}
+<section class="tarjeta"><h2>Versiones</h2><ul class="lista">
+  {% for v in c.versiones %}<li>Versión {{ v.version }} · <span class="etiqueta {{ v.estado | lower }}">{{ v.estado | estado }}</span> · {{ v.total | soles }}
+    · {% if v.id != c.cotizacion_id %}<a href="{{ url_for('trab_cotizacion', cot_id=v.id) }}">ver</a>{% else %}(esta){% endif %}</li>{% endfor %}
+</ul></section>
+{% endif %}
+{% if c.escalamientos %}
+<section class="tarjeta"><h2>Escalamientos relacionados</h2><ul class="lista">
+  {% for e in c.escalamientos %}<li><a href="{{ url_for('trab_escalamiento', esc_id=e.id) }}">ESC-{{ '%04d' % e.id }}</a> · {{ tipos[e.tipo] }} · {{ e.estado | lower }}</li>{% endfor %}
+</ul></section>
+{% endif %}
+{% endblock %}

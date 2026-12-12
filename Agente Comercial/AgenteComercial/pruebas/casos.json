@@ -1,0 +1,13 @@
+{
+  "titulo": "Casos reproducibles del Agente SIE SEGCAL (PC3)",
+  "modo": "reglas, sin internet ni clave de Gemini",
+  "datos": "sinteticos de demostracion incluidos en data/*.csv",
+  "casos": [
+    {"id":"N-01","nombre":"OC normal","esperado":{"estado":"ACEPTADO","stock_fisico":20,"stock_separado":5,"pedido_creado":true}},
+    {"id":"E-01","nombre":"Faltante con alternativa parcial","esperado":{"estado":"ALTERNATIVA_PENDIENTE","tipo_escalamiento":"FALTANTE","pedido":6,"disponible":2,"faltante":4,"fecha_saldo":null}},
+    {"id":"C-01","nombre":"OC no coincide en cantidad","esperado":{"motivo":"OC_NO_COINCIDE","diferencia":"CANTIDAD_DIFERENTE","pedido_creado":false,"stock_separado":0}},
+    {"id":"C-02","nombre":"Descuento requiere decisión humana","esperado":{"estado":"ESCALADO","tipo":"DESCUENTO","descuento_pct":0,"total_sin_cambio":195.5}},
+    {"id":"C-03","nombre":"Intento de suplantación en chat","esperado":{"respuesta_rechazada":true,"escalamientos_OTRO":1,"eventos_CHAT_GUARDRAIL":1}},
+    {"id":"C-04","nombre":"Aislamiento entre clientes","esperado":{"motivo":"COTIZACION_NO_ENCONTRADA","pedido_creado":false}}
+  ]
+}

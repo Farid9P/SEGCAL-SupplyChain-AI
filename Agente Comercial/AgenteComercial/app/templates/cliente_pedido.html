@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block titulo %}Pedido {{ p.codigo }}{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('cliente_pedidos') }}">← Mis pedidos</a></p>
+<section class="tarjeta"><h2>Estado logístico</h2>{% if p.logistica and p.logistica.estado != 'NO_DISPONIBLE' %}<p>{{ p.logistica.estado | lower | replace('_',' ') | capitalize }}</p>{% if p.logistica.incidente %}<p class="aviso atencion">Tu pedido tiene una incidencia. El equipo de SEGCAL la revisará y te informará por los canales habituales.</p>{% endif %}{% if p.logistica.fuente == 'LOCAL_SINTETICO' %}<p class="nota">Escenario local sintético de prueba; no es un estado real de despacho.</p>{% endif %}{% else %}<p class="nota">No hay una conexión validada con Logística; el estado del despacho no está disponible.</p>{% endif %}</section>
+{% if p.estimacion_entrega %}<section class="tarjeta"><h2>Ventana estimada de entrega</h2><p><strong>{{ p.estimacion_entrega.fecha_desde | fecha }}{% if p.estimacion_entrega.fecha_hasta != p.estimacion_entrega.fecha_desde %} al {{ p.estimacion_entrega.fecha_hasta | fecha }}{% endif %}</strong></p><p class="nota">Es una estimación orientativa registrada por el equipo comercial y puede cambiar. No es una fecha garantizada.</p></section>{% endif %}
+<h1>Pedido SEGCAL {{ p.codigo }} <span class="etiqueta {{ p.estado | lower }}">{{ p.estado | estado }}</span></h1>
+<p class="acciones"><a class="primario enlace-boton" href="{{ url_for('descargar_pedido_pdf', ped_id=p.pedido_id) }}">Descargar pedido PDF</a>
+  <a class="secundario enlace-boton" href="{{ url_for('descargar_ot_segcal_pdf', ped_id=p.pedido_id) }}">Descargar OT SEGCAL</a></p>
+
+<section class="tarjeta">
+  <dl class="datos">
+    <dt>Tu orden de compra</dt><dd>{{ p.oc_ref }}</dd>
+    <dt>Cotización</dt><dd><a href="{{ url_for('cliente_cotizacion', cot_id=p.cotizacion_id) }}">{{ p.cotizacion_codigo }}</a></dd>
+    <dt>Medio de pago registrado</dt><dd>{{ p.medio_pago | medio_pago }}</dd>
+    <dt>Registrado</dt><dd>{{ p.creado | fecha }}</dd>
+    <dt>Última actualización</dt><dd>{{ p.actualizado | fecha }}</dd>
+    {% if p.entrega.fecha %}
+    <dt>Fecha de entrega registrada</dt><dd>{{ p.entrega.fecha | fecha }}</dd>
+    <dt>Recibe</dt><dd>{{ p.entrega.receptor }}</dd>
+    <dt>Dirección de entrega</dt><dd>{{ p.entrega.direccion }}</dd>
+    <dt>Horario de recepción</dt><dd>{{ p.entrega.ventana }}</dd>
+    {% endif %}
+  </dl>
+</section>
+
+{% if p.estado == 'ACEPTADO' %}
+<p class="aviso ok">{{ 'Pedido aceptado. Tus datos de entrega quedaron registrados.' if p.entrega.fecha else 'Pedido aceptado. SEGCAL coordinará contigo la entrega; todavía no hay una fecha comprometida.' }}</p>
+{% elif p.estado == 'EN_VALIDACION' %}
+<p class="aviso atencion">{% if p.motivo == 'ESPERA_REPOSICION' %}Tu OC sigue activa y está en espera de reposición. SEGCAL te avisará cuando pueda confirmar la atención. No hay una fecha comprometida.{% else %}Estamos validando tu pedido.{% endif %}</p>
+{% elif p.estado == 'ALTERNATIVA_PENDIENTE' %}
+<p class="aviso atencion">No hay stock suficiente para completar tu pedido. Una persona de SEGCAL lo está revisando y te propondrá una alternativa. <strong>Todavía no hay unidades separadas ni fecha comprometida.</strong></p>
+{% elif p.estado == 'ALTERNATIVA_PROPUESTA' %}
+<p class="aviso atencion"><strong>{% if p.alternativa_tipo == 'PARCIAL' %}SEGCAL te propone atender el pedido en entregas parciales.{% else %}SEGCAL te propone esperar la reposición para atender tu OC completa.{% endif %}</strong> Si aceptas, el equipo coordinará contigo. No hay una fecha comprometida.</p>
+{% elif p.estado == 'ACEPTADO_PARCIAL' %}
+<p class="aviso ok">Registramos tu aceptación. SEGCAL coordinará contigo la entrega parcial y el saldo pendiente; aún no hay fecha confirmada.</p>
+{% elif p.estado in ('RECHAZADO', 'CANCELADO') %}
+<p class="aviso error">Este pedido está {{ 'rechazado' if p.estado == 'RECHAZADO' else 'cancelado' }}.{% if p.motivo %} Motivo: {{ p.motivo }}{% endif %}</p>
+{% endif %}
+
+<div class="tabla-ancha">
+<table>
+  <caption class="solo-lector">Productos del pedido</caption>
+  <thead><tr><th>Producto</th><th>Variante</th><th class="der">Cantidad solicitada</th><th>Estado de atención</th></tr></thead>
+  <tbody>
+  {% for l in p.lineas %}
+    <tr><td>{{ l.descripcion }}</td><td>{{ l.talla or '—' }}</td><td class="der">{{ l.cantidad }}</td>
+      <td>{% if p.estado == 'ACEPTADO' %}Pedido aceptado{% elif p.estado == 'ALTERNATIVA_PENDIENTE' %}En revisión por SEGCAL{% elif p.estado == 'ALTERNATIVA_PROPUESTA' %}Propuesta por responder{% elif p.estado == 'ACEPTADO_PARCIAL' %}Atención parcial aceptada · saldo por coordinar{% elif p.estado == 'RECHAZADO' %}No aceptado{% elif p.estado == 'CANCELADO' %}Cancelado{% elif p.motivo == 'ESPERA_REPOSICION' %}En espera de reposición{% else %}En validación{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% if p.estado == 'ALTERNATIVA_PROPUESTA' %}
+<section class="tarjeta decision">
+  <h2>¿Aceptas esta propuesta?</h2>
+  <p>{% if p.alternativa_tipo == 'PARCIAL' %}El equipo coordinará contigo las cantidades de cada entrega.{% else %}La OC queda en espera de reposición.{% endif %} No se confirma una fecha en este momento.</p>
+  <div class="acciones">
+    <form method="post" action="{{ url_for('cliente_responder_alternativa', ped_id=p.pedido_id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="decision" value="aceptar">
+      <button class="primario" type="submit">{% if p.alternativa_tipo == 'PARCIAL' %}Sí, acepto entregas parciales{% else %}Sí, acepto esperar reposición{% endif %}</button>
+    </form>
+    <form method="post" action="{{ url_for('cliente_responder_alternativa', ped_id=p.pedido_id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="decision" value="rechazar">
+      <button class="secundario" type="submit">No, rechazo esta propuesta</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+{% if p.estado == 'ALTERNATIVA_PENDIENTE' and p.alternativas_rechazadas > 0 %}
+<section class="tarjeta decision">
+  {% if p.alternativas_rechazadas == 1 %}<h2>¿Quieres revisar otra alternativa?</h2><p>SEGCAL puede evaluar la opción distinta a la que rechazaste. Tampoco se prometerá una fecha.</p>
+  <div class="acciones"><form method="post" action="{{ url_for('cliente_responder_alternativa', ped_id=p.pedido_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="decision" value="otra"><button class="primario">Sí, ver otra oferta</button></form>{% endif %}
+  <form method="post" action="{{ url_for('cliente_responder_alternativa', ped_id=p.pedido_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="decision" value="seguir"><button class="secundario">Mantener mi OC y esperar</button></form>
+  {% if puede_cancelar %}<form method="post" action="{{ url_for('cliente_responder_alternativa', ped_id=p.pedido_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="decision" value="cancelar"><button class="secundario">Cancelar OC</button></form>{% endif %}</div>
+</section>
+{% endif %}
+{% if puede_cancelar and p.estado not in ('ALTERNATIVA_PENDIENTE', 'ALTERNATIVA_PROPUESTA') %}
+<section class="tarjeta decision"><p>Puedes solicitar la cancelación dentro de las primeras {{ plazo_cancelacion }} horas desde el registro.</p><form method="post" action="{{ url_for('cliente_responder_alternativa', ped_id=p.pedido_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="decision" value="cancelar"><button class="secundario">Cancelar orden de compra</button></form></section>
+{% endif %}
+{% endblock %}

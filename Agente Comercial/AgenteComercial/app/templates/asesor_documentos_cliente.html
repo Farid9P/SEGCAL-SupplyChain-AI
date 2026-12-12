@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block titulo %}Gestión comercial · {{ cliente.empresa }}{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('asesor_atender_cliente', cliente_id=cliente.id) }}">← Volver al chat de atención</a> · <a href="{{ url_for('asesor_clientes') }}">Directorio</a></p>
+<h1>Gestión comercial</h1>
+{% if entregas %}
+<section class="tarjeta">
+  <h2>OC pendientes de confirmación de entrega</h2>
+  <ul class="lista">{% for pendiente in entregas %}
+    <li>OC {{ pendiente.oc_ref }} · {{ pendiente.numero }} v{{ pendiente.version }} · Esperando al cliente</li>
+  {% endfor %}</ul>
+</section>
+{% endif %}
+<section class="tarjeta">
+  <h2>{{ cliente.empresa }}{% if cliente.es_visitante %} <span class="etiqueta alternativa_pendiente">visitante</span>{% elif cliente.sintetico %} <span class="etiqueta supersedida">demo</span>{% endif %}</h2>
+  <dl class="datos">
+    <dt>RUC</dt><dd>{{ cliente.ruc }}</dd><dt>Representante</dt><dd>{{ cliente.representante }}</dd>
+    <dt>Correo</dt><dd>{{ cliente.email }}</dd><dt>Teléfono</dt><dd>{{ cliente.telefono }}</dd>
+    <dt>Dirección</dt><dd>{{ cliente.direccion }}</dd>
+  </dl>
+</section>
+
+<section class="tarjeta">
+  <h2>Consulta de Finanzas</h2>
+  <p>Consulta una señal financiera para apoyar la atención. Esta consulta no aprueba crédito ni cambia la condición de pago.</p>
+  <form method="post" action="{{ url_for('asesor_consultar_finanzas', cliente_id=cliente.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secundario" type="submit">Consultar estado financiero</button></form>
+  {% if finanzas %}<div class="aviso {% if finanzas.fuente == 'NO_DISPONIBLE' %}nota{% elif finanzas.situacion == 'MOROSO' or finanzas.cerca_limite %}atencion{% else %}ok{% endif %}">
+    {% if finanzas.fuente == 'NO_DISPONIBLE' %}
+      <strong>Finanzas no disponible.</strong>
+      <p>No hay una conexión validada con Finanzas; no se puede confirmar la situación de pago ni una línea de crédito.</p>
+    {% else %}
+      {% if finanzas.fuente == 'LOCAL_SINTETICO' %}<strong>Escenario local sintético de prueba.</strong>{% else %}<strong>Respuesta del Orquestador.</strong>{% endif %}
+      <p>Situación: {{ finanzas.situacion }} · Línea: {{ finanzas.linea_credito }}{% if finanzas.linea_credito == 'ACTIVA' %} · Utilizado: {{ finanzas.utilizado | soles }} de {{ finanzas.limite | soles }} · Disponible: {{ finanzas.disponible | soles }}{% endif %}{% if finanzas.cerca_limite %} · Cerca del límite{% endif %}</p>
+      <small>Consultado: {{ finanzas.consultada_en | fecha }} · Es una señal de consulta; la aprobación de crédito sigue el flujo de autorización vigente.</small>
+    {% endif %}
+  </div>{% endif %}
+</section>
+
+<section class="tarjeta" id="documentos-pdf">
+  <h2>Documentos PDF del cliente</h2>
+  <p>Adjunta una cotización de referencia o una OT del cliente al expediente. El PDF se procesa localmente y no se envía a OpenAI.</p>
+  <details class="chat-plegable pdf-plegable">
+    <summary>Adjuntar PDF · cotización u OT</summary>
+    <form method="post" action="{{ url_for('asesor_cargar_documento', cliente_id=cliente.id) }}" enctype="multipart/form-data" class="pdf-contacto">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Tipo de documento
+        <select name="tipo_documento" required><option value="">Selecciona el tipo</option><option value="OT_CLIENTE">OT del cliente</option><option value="COTIZACION">Cotización de referencia</option></select>
+      </label>
+      <label>Adjunta un PDF digital<input type="file" name="documento_pdf" accept="application/pdf,.pdf" required></label>
+      <button type="submit" class="secundario">Adjuntar al expediente</button>
+      <small>Hasta 2 MB y 6 páginas. Los PDF escaneados requieren transcripción.</small>
+    </form>
+  </details>
+  {% if archivos_pdf %}<h3>Documentos adjuntos</h3><ul class="lista">{% for archivo in archivos_pdf %}
+    <li><a href="{{ url_for('descargar_archivo_pdf', archivo_id=archivo.id) }}">{{ archivo.nombre_original }}</a> · {{ 'OT del cliente' if archivo.tipo == 'OT_CLIENTE' else 'Cotización de referencia' }} · {{ archivo.creado | fecha }}</li>
+  {% endfor %}</ul>{% else %}<p>Sin documentos PDF adjuntos.</p>{% endif %}
+</section>
+
+<section class="tarjeta">
+  <h2>Preparar una cotización</h2>
+  <p>Registra los productos y cantidades conversados. El motor usa los precios confirmados que encuentre; si falta un precio o se activa una regla de revisión, no emite la cotización y deja un escalamiento para el supervisor. La cotización no reserva inventario.</p>
+  <form method="post" action="{{ url_for('asesor_crear_cotizacion', cliente_id=cliente.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="tabla-ancha"><table>
+      <caption class="solo-lector">Líneas para cotizar</caption>
+      <thead><tr><th>Producto del catálogo</th><th>Cantidad solicitada</th></tr></thead>
+      <tbody>{% for n in range(8) %}<tr>
+        <td><label class="solo-lector" for="producto-{{ n }}">Producto {{ n + 1 }}</label><select id="producto-{{ n }}" name="sku">
+          <option value="">Seleccionar producto</option>
+          {% for p in productos %}<option value="{{ p.sku }}">{{ p.categoria }} · {{ p.descripcion }}{% if p.talla %} · {{ p.talla }}{% endif %} · {{ p.sku }}</option>{% endfor %}
+        </select></td>
+        <td><label class="solo-lector" for="cantidad-{{ n }}">Cantidad de la línea {{ n + 1 }}</label><input id="cantidad-{{ n }}" type="number" name="cantidad" min="1" max="1000000" step="1" inputmode="numeric" placeholder="Cantidad"></td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    <button class="primario" type="submit">Generar cotización</button>
+  </form>
+</section>
+
+<section class="tarjeta">
+  <h2>Cotizaciones de este cliente</h2>
+  {% if cotizaciones %}
+    {% for c in cotizaciones %}
+    <article class="tarjeta" id="cotizacion-{{ c.cotizacion_id }}">
+      <h3>{{ c.codigo }} <span class="etiqueta {{ c.estado | lower }}">{{ c.estado | estado }}</span></h3>
+      <p>Creada {{ c.creado | fecha }} · Vigente hasta {{ c.vigente_hasta | fecha }} · Total <strong>{{ c.total | soles }}</strong> <small>(sin IGV)</small></p>
+      <p><a class="secundario enlace-boton" href="{{ url_for('descargar_cotizacion_pdf', cot_id=c.cotizacion_id) }}">Descargar cotización PDF</a>
+        {% if c.pedido_id %}<a class="secundario enlace-boton" href="{{ url_for('descargar_pedido_pdf', ped_id=c.pedido_id) }}">Pedido PDF</a>
+        <a class="secundario enlace-boton" href="{{ url_for('descargar_ot_segcal_pdf', ped_id=c.pedido_id) }}">OT SEGCAL</a>{% endif %}</p>
+      {% if c.versiones | length > 1 %}<p class="nota">Historial: {% for v in c.versiones %}v{{ v.version }} ({{ v.estado | estado }}){% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+      <section class="oc-form entrega-estimada">
+        <h4>Ventana estimada de entrega</h4>
+        {% if c.estimacion_entrega %}<p><strong>{{ c.estimacion_entrega.fecha_desde | fecha }}{% if c.estimacion_entrega.fecha_hasta != c.estimacion_entrega.fecha_desde %} al {{ c.estimacion_entrega.fecha_hasta | fecha }}{% endif %}</strong> · orientativa, no garantizada.</p>
+        {% else %}<p class="nota">Sin ventana estimada registrada.</p>{% endif %}
+        {% if c.historial_entrega %}<details><summary>Historial de cambios · {{ c.historial_entrega|length }}</summary><ol class="lista">{% for h in c.historial_entrega %}
+          <li>{{ h.fecha_desde | fecha }}{% if h.fecha_hasta != h.fecha_desde %} al {{ h.fecha_hasta | fecha }}{% endif %} · {{ h.motivo }} · {{ h.actor_rol }} · {{ h.creado | fecha }}</li>
+        {% endfor %}</ol></details>{% endif %}
+        {% if c.estado == 'VIGENTE' and not c.pedido_id %}<details><summary>Registrar o cambiar ventana estimada</summary>
+          <form method="post" action="{{ url_for('asesor_actualizar_entrega_estimada', cliente_id=cliente.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="tipo_objeto" value="COTIZACION"><input type="hidden" name="objeto_id" value="{{ c.cotizacion_id }}">
+            <label>Desde <input type="date" name="fecha_desde" min="{{ fecha_hoy }}" value="{{ c.estimacion_entrega.fecha_desde if c.estimacion_entrega else '' }}" required></label>
+            <label>Hasta <input type="date" name="fecha_hasta" min="{{ fecha_hoy }}" value="{{ c.estimacion_entrega.fecha_hasta if c.estimacion_entrega else '' }}" required></label>
+            <label>Motivo del plazo o cambio<textarea name="motivo" rows="2" maxlength="500" required placeholder="Ej.: proveedor confirmó el plazo o retraso de transporte"></textarea></label>
+            <small>Ingresa una estimación con sustento. El sistema la comunica como orientativa, nunca como garantía.</small>
+            <button class="secundario" type="submit">Guardar estimación</button>
+          </form>
+        </details>{% endif %}
+      </section>
+      {% if c.pedido_id %}<p class="aviso ok">Esta cotización ya está vinculada a un pedido. <a href="#pedido-{{ c.pedido_id }}">Ver pedido {{ c.pedido_codigo }}</a></p>{% endif %}
+      <div class="tabla-ancha"><table>
+        <thead><tr><th>Producto</th><th>Código</th><th class="der">Cantidad cotizada</th><th class="der">Precio unitario</th><th class="der">Subtotal</th></tr></thead>
+        <tbody>{% for l in c.lineas %}<tr><td>{{ l.descripcion }}{% if l.talla %} · {{ l.talla }}{% endif %}</td><td><code>{{ l.codigo_fuente or l.sku }}</code></td><td class="der">{{ l.cantidad }}</td><td class="der">{{ l.precio_unitario | soles }}</td><td class="der">{{ l.subtotal | soles }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% if c.estado == 'VIGENTE' %}
+      <section class="oc-form">
+        <h3>Registrar una OC recibida</h3>
+        <p class="nota">Transcribe la referencia, las cantidades y los precios que aparecen en la OC. El motor compara los datos con esta versión. {% if confirmar_entrega_oc %}El folio PED se genera después de que el cliente confirma la entrega.{% else %}Al registrarla, el sistema genera el folio interno PED-####.{% endif %}</p>
+        <form method="post" enctype="multipart/form-data" action="{{ url_for('asesor_revisar_archivo_oc', cliente_id=cliente.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="cotizacion_id" value="{{ c.cotizacion_id }}">
+          <label>Archivo de OC <input type="file" name="archivo" accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png" required></label>
+          <p class="nota">Excel y CSV se leen localmente. PDF e imágenes se envían a OpenAI para la lectura.</p>
+          <button class="secundario">Leer y revisar archivo</button>
+        </form>
+        <form method="post" action="{{ url_for('asesor_registrar_oc', cliente_id=cliente.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="cotizacion_id" value="{{ c.cotizacion_id }}">
+          <label>Referencia de OC <input type="text" name="oc_ref" maxlength="40" required placeholder="Referencia indicada por el cliente"></label>
+          {% include "_entrega_oc.html" %}
+          <label>Medio de pago
+            <select name="medio_pago" required>
+              <option value="">Selecciona un medio de pago</option>
+              {% if c.condicion_pago == 'credito' and c.dias_credito %}<option value="CREDITO_{{ c.dias_credito }}">Crédito a {{ c.dias_credito }} días (aprobado)</option>
+              {% else %}<option value="TARJETA">Tarjeta</option><option value="EFECTIVO">Efectivo</option>{% endif %}
+            </select>
+          </label>
+          <div class="tabla-ancha"><table>
+            <thead><tr><th>Línea cotizada</th><th class="der">Cantidad en OC</th><th class="der">Precio unitario en OC</th></tr></thead>
+            <tbody>
+              {% for l in c.lineas %}<tr>
+                <td><input type="hidden" name="sku" value="{{ l.sku }}">{{ l.descripcion }} · <code>{{ l.codigo_fuente or l.sku }}</code><br><small>Cotizado: {{ l.cantidad }} · {{ l.precio_unitario | soles }} por unidad</small></td>
+                <td><label class="solo-lector" for="oc-cant-{{ c.cotizacion_id }}-{{ loop.index }}">Cantidad de OC para {{ l.sku }}</label><input id="oc-cant-{{ c.cotizacion_id }}-{{ loop.index }}" type="number" name="cantidad_oc" min="1" step="1" placeholder="Cantidad recibida"></td>
+                <td><label class="solo-lector" for="oc-precio-{{ c.cotizacion_id }}-{{ loop.index }}">Precio de OC para {{ l.sku }}</label><input id="oc-precio-{{ c.cotizacion_id }}-{{ loop.index }}" type="number" name="precio_oc" min="0" step="0.01" placeholder="Precio recibido"></td>
+              </tr>{% endfor %}
+              {% for n in range(2) %}<tr>
+                <td><label class="solo-lector" for="oc-extra-sku-{{ c.cotizacion_id }}-{{ n }}">Código de producto adicional indicado en la OC</label><input id="oc-extra-sku-{{ c.cotizacion_id }}-{{ n }}" type="text" name="sku" maxlength="80" placeholder="Código adicional, si aparece en la OC"></td>
+                <td><label class="solo-lector" for="oc-extra-cant-{{ c.cotizacion_id }}-{{ n }}">Cantidad de línea adicional</label><input id="oc-extra-cant-{{ c.cotizacion_id }}-{{ n }}" type="number" name="cantidad_oc" min="1" step="1" placeholder="Cantidad"></td>
+                <td><label class="solo-lector" for="oc-extra-precio-{{ c.cotizacion_id }}-{{ n }}">Precio de línea adicional</label><input id="oc-extra-precio-{{ c.cotizacion_id }}-{{ n }}" type="number" name="precio_oc" min="0" step="0.01" placeholder="Precio unitario"></td>
+              </tr>{% endfor %}
+            </tbody>
+          </table></div>
+          <button class="primario" type="submit">{{ 'Validar OC y solicitar confirmación' if confirmar_entrega_oc else 'Validar OC y registrar pedido' }}</button>
+          {% if solicitudes_credito_habilitadas and not (c.condicion_pago == 'credito' and c.dias_credito == 30) %}<button class="secundario" type="submit" name="accion" value="credito_30" formnovalidate>Solicitar crédito a 30 días</button>{% endif %}
+        </form>
+      </section>
+      {% endif %}
+      {% if c.estado == 'VIGENTE' and not c.pedido_id %}
+      <details class="tarjeta"><summary>Editar cotización (crea una nueva versión)</summary>
+        <p>Modifica cantidades, reemplaza o quita líneas. La versión anterior se conserva. No se puede editar una cotización con OC asociada.</p>
+        <form method="post" action="{{ url_for('asesor_editar_cotizacion', cliente_id=cliente.id, cot_id=c.cotizacion_id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="tabla-ancha"><table><thead><tr><th>Producto</th><th>Cantidad</th></tr></thead><tbody>
+          {% for l in c.lineas %}<tr><td><label class="solo-lector" for="asesor-edit-{{ c.cotizacion_id }}-{{ loop.index }}">Producto {{ loop.index }}</label><select id="asesor-edit-{{ c.cotizacion_id }}-{{ loop.index }}" name="sku"><option value="">Quitar línea</option>{% for p in productos %}<option value="{{ p.sku }}" {% if p.sku == l.sku %}selected{% endif %}>{{ p.descripcion }} · {{ p.talla }} · {{ p.sku }}</option>{% endfor %}</select></td><td><input type="number" name="cantidad" min="1" max="500" value="{{ l.cantidad }}" aria-label="Cantidad {{ l.descripcion }}"></td></tr>{% endfor %}
+          {% for n in range(8 - c.lineas|length) %}<tr><td><label class="solo-lector" for="asesor-edit-extra-{{ c.cotizacion_id }}-{{ n }}">Producto nuevo {{ n + 1 }}</label><select id="asesor-edit-extra-{{ c.cotizacion_id }}-{{ n }}" name="sku"><option value="">Agregar producto…</option>{% for p in productos %}<option value="{{ p.sku }}">{{ p.descripcion }} · {{ p.talla }} · {{ p.sku }}</option>{% endfor %}</select></td><td><input type="number" name="cantidad" min="1" max="500" placeholder="Cantidad"></td></tr>{% endfor %}
+          </tbody></table></div><button class="primario" type="submit">Guardar nueva versión</button>
+        </form>
+      </details>
+      {% endif %}
+    </article>
+    {% endfor %}
+  {% else %}<p>Este cliente todavía no tiene cotizaciones.</p>{% endif %}
+</section>
+
+<section class="tarjeta">
+  <h2>Pedidos</h2>
+  {% if pedidos %}<div class="tabla-ancha"><table>
+    <thead><tr><th>Pedido SEGCAL</th><th>OC del cliente</th><th>Cotización de origen</th><th>Pago</th><th>Estado comercial</th><th>Estado logístico</th><th>Ventana de entrega</th><th>Actualizado</th><th>Documentos</th></tr></thead>
+    <tbody>{% for p in pedidos %}<tr id="pedido-{{ p.pedido_id }}"><td>{{ p.codigo }}</td><td>{{ p.oc_ref }}</td><td>{{ p.cotizacion_codigo }}</td><td>{{ p.medio_pago | medio_pago }}</td><td><span class="etiqueta {{ p.estado | lower }}">{{ p.estado | estado }}</span>{% if p.motivo == 'ESPERA_REPOSICION' %}<small> · Espera de reposición</small>{% endif %}</td><td>{% if p.logistica and p.logistica.estado != 'NO_DISPONIBLE' %}{{ p.logistica.estado | lower | replace('_',' ') }}{% if p.logistica.fuente == 'LOCAL_SINTETICO' %}<small> · prueba local</small>{% endif %}{% else %}Logística no disponible{% endif %}</td>
+      <td>{% if p.estimacion_entrega %}<strong>{{ p.estimacion_entrega.fecha_desde | fecha }}{% if p.estimacion_entrega.fecha_hasta != p.estimacion_entrega.fecha_desde %} al {{ p.estimacion_entrega.fecha_hasta | fecha }}{% endif %}</strong><br><small>Orientativa, no garantizada{% if p.estimacion_entrega.origen == 'COTIZACION' %} · heredada de la cotización{% endif %}</small>{% else %}<small>Sin estimación</small>{% endif %}
+        {% if p.historial_entrega %}<details><summary>Historial · {{ p.historial_entrega|length }}</summary><ol class="lista">{% for h in p.historial_entrega %}<li>{{ h.fecha_desde | fecha }}{% if h.fecha_hasta != h.fecha_desde %} al {{ h.fecha_hasta | fecha }}{% endif %} · {{ h.motivo }} · {{ h.actor_rol }} · {{ h.creado | fecha }}</li>{% endfor %}</ol></details>{% endif %}
+        {% if p.estado in ('ACEPTADO','ACEPTADO_PARCIAL') %}<details><summary>Actualizar fecha</summary>
+          <form method="post" action="{{ url_for('asesor_actualizar_entrega_estimada', cliente_id=cliente.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="tipo_objeto" value="PEDIDO"><input type="hidden" name="objeto_id" value="{{ p.pedido_id }}">
+            <label>Desde <input type="date" name="fecha_desde" min="{{ fecha_hoy }}" value="{{ p.estimacion_entrega.fecha_desde if p.estimacion_entrega else '' }}" required></label>
+            <label>Hasta <input type="date" name="fecha_hasta" min="{{ fecha_hoy }}" value="{{ p.estimacion_entrega.fecha_hasta if p.estimacion_entrega else '' }}" required></label>
+            <label>Motivo del cambio<textarea name="motivo" rows="2" maxlength="500" required placeholder="Ej.: incidencia o retraso de transporte"></textarea></label>
+            <button class="secundario" type="submit">Guardar cambio</button>
+          </form>
+        </details>{% endif %}
+      </td><td>{{ p.actualizado | fecha }}</td><td><a href="{{ url_for('descargar_pedido_pdf', ped_id=p.pedido_id) }}">Pedido PDF</a><br><a href="{{ url_for('descargar_ot_segcal_pdf', ped_id=p.pedido_id) }}">OT SEGCAL</a>{% if p.whatsapp %}<br><a href="{{ p.whatsapp }}" target="_blank" rel="noopener noreferrer">Preparar mensaje en WhatsApp</a>{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>{% else %}<p>Este cliente todavía no tiene pedidos.</p>{% endif %}
+</section>
+{% endblock %}

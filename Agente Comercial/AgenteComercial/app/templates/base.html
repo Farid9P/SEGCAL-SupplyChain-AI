@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Inicio{% endblock %} · SEGCAL Agente SIE</title>
+  <meta name="theme-color" content="#176b3a">
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+  <script src="{{ url_for('static', filename='interacciones.js') }}" defer></script>
+</head>
+<body class="modo-{{ modo_datos }}">
+  <a class="salto" href="#contenido">Saltar al contenido</a>
+  <header class="barra">
+    <div class="marca-grupo">
+      <a class="marca" href="{{ url_for('raiz') }}" aria-label="SEGCAL, inicio">
+        <span class="marca-logo"><img src="{{ url_for('static', filename='logo-segcal.jpg') }}" alt=""></span>
+        <span class="marca-texto"><strong>Agente SIE</strong><small>Atención comercial</small></span>
+      </a>
+      {% if usuario %}<span class="sistema-etiqueta">Atención comercial</span>{% endif %}
+    </div>
+    {% if usuario %}
+    <div class="sesion">
+      {% if usuario.rol == 'cliente' %}<a class="campana" href="{{ url_for('cliente_notificaciones') }}" aria-label="Notificaciones{% if n_notificaciones %}, {{ n_notificaciones }} sin leer{% endif %}" title="Notificaciones"><span aria-hidden="true">&#128276;</span>{% if n_notificaciones %}<span class="contador">{{ n_notificaciones }}</span>{% endif %}</a>{% elif usuario.rol in ('asesor','supervisor') %}<a class="campana" href="{{ url_for('notificaciones_internas_lista') }}" aria-label="Avisos internos{% if n_notificaciones_internas %}, {{ n_notificaciones_internas }} sin leer{% endif %}" title="Avisos internos"><span aria-hidden="true">&#128276;</span>{% if n_notificaciones_internas %}<span class="contador">{{ n_notificaciones_internas }}</span>{% endif %}</a>{% endif %}
+      <span class="quien">{{ usuario.email }} <em class="rol">{{ usuario.rol }}</em></span>
+      {% if perfiles_demo %}{% include "_selector_perfiles.html" %}{% endif %}
+      <form method="post" action="{{ url_for('logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="enlace" type="submit">Salir</button>
+      </form>
+    </div>
+    {% else %}
+    <div class="sesion acceso-publico">
+      {% if flujo_clientes_activo %}
+      <a class="enlace" href="{{ url_for('catalogo_publico') }}">Catálogo</a>
+      <a class="enlace" href="{{ url_for('cotizar_manual') }}">Armar cotización</a>
+      {% endif %}
+      {% if perfiles_demo %}
+      {% include "_selector_perfiles.html" %}
+      {% else %}
+      <a class="enlace" href="{{ url_for('login') }}">Iniciar sesión</a>
+      {% endif %}
+      {% if flujo_clientes_activo %}
+      <a class="boton-cuenta" href="{{ url_for('registro') }}">Crear cuenta</a>
+      {% endif %}
+    </div>
+    {% endif %}
+  </header>
+  {% if usuario and usuario.rol == 'cliente' %}
+  <nav class="menu" aria-label="Menú del cliente">
+    <a href="{{ url_for('cliente_inicio') }}" {% if request.endpoint == 'cliente_inicio' %}class="activo" aria-current="page"{% endif %}>Inicio</a>
+    <details class="menu-grupo{% if request.endpoint in ('cliente_chat', 'cliente_catalogo') %} grupo-activo{% endif %}" {% if request.endpoint in ('cliente_chat', 'cliente_catalogo') %}open{% endif %}>
+      <summary>Comprar <span class="menu-flecha" aria-hidden="true">▾</span></summary>
+      <div class="menu-submenu">
+        <a href="{{ url_for('cliente_chat') }}" {% if request.endpoint == 'cliente_chat' %}class="activo" aria-current="page"{% endif %}>Asistente</a>
+        <a href="{{ url_for('cliente_chat') }}#chat-cliente-asesor">Chat con asesor</a>
+        <a href="{{ url_for('cliente_catalogo') }}" {% if request.endpoint == 'cliente_catalogo' %}class="activo" aria-current="page"{% endif %}>Catálogo</a>
+      </div>
+    </details>
+    <details class="menu-grupo{% if request.endpoint and request.endpoint.startswith(('cliente_cotizacion', 'cliente_pedido')) %} grupo-activo{% endif %}" {% if request.endpoint and request.endpoint.startswith(('cliente_cotizacion', 'cliente_pedido')) %}open{% endif %}>
+      <summary>Mis documentos <span class="menu-flecha" aria-hidden="true">▾</span></summary>
+      <div class="menu-submenu">
+        <a href="{{ url_for('cliente_cotizaciones') }}" {% if request.endpoint and request.endpoint.startswith('cliente_cotizacion') %}class="activo" aria-current="page"{% endif %}>Mis cotizaciones</a>
+        <a href="{{ url_for('cliente_pedidos') }}" {% if request.endpoint and request.endpoint.startswith('cliente_pedido') %}class="activo" aria-current="page"{% endif %}>Mis pedidos</a>
+      </div>
+    </details>
+    <a href="{{ url_for('cliente_perfil') }}" {% if request.endpoint == 'cliente_perfil' %}class="activo" aria-current="page"{% endif %}>Mi cuenta</a>
+  </nav>
+  {% endif %}
+  {% if usuario and usuario.rol == 'asesor' %}
+  <nav class="menu" aria-label="Menú del asesor">
+    {% if flujo_asesor_activo %}
+    <details class="menu-grupo{% if request.endpoint and request.endpoint.startswith(('asesor_clientes', 'asesor_copiloto')) %} grupo-activo{% endif %}" {% if request.endpoint and request.endpoint.startswith(('asesor_clientes', 'asesor_copiloto')) %}open{% endif %}>
+      <summary>Clientes y atención <span class="menu-flecha" aria-hidden="true">▾</span></summary>
+      <div class="menu-submenu">
+        <a href="{{ url_for('asesor_clientes') }}" {% if request.endpoint and request.endpoint.startswith('asesor_clientes') %}class="activo" aria-current="page"{% endif %}>Directorio de clientes</a>
+        <a href="{{ url_for('asesor_copiloto') }}" {% if request.endpoint and request.endpoint.startswith('asesor_copiloto') %}class="activo" aria-current="page"{% endif %}>Copiloto asesor</a>
+        {% if flujo_clientes_activo %}<a href="{{ url_for('asesor_mensajes') }}" {% if request.endpoint and request.endpoint.startswith('asesor_mensaje') %}class="activo" aria-current="page"{% endif %}>Mensajes de clientes{% if n_mensajes_asesor %}<span class="contador">{{ n_mensajes_asesor }}</span>{% endif %}</a>{% endif %}
+      </div>
+    </details>
+    <a href="{{ url_for('asesor_catalogo') }}" {% if request.endpoint == 'asesor_catalogo' %}class="activo" aria-current="page"{% endif %}>Catálogo</a>
+    <details class="menu-grupo{% if request.endpoint and request.endpoint.startswith(('asesor_cotizaciones', 'asesor_pedidos')) %} grupo-activo{% endif %}" {% if request.endpoint and request.endpoint.startswith(('asesor_cotizaciones', 'asesor_pedidos')) %}open{% endif %}>
+      <summary>Documentos comerciales <span class="menu-flecha" aria-hidden="true">▾</span></summary>
+      <div class="menu-submenu">
+        <a href="{{ url_for('asesor_cotizaciones') }}" {% if request.endpoint and request.endpoint.startswith('asesor_cotizaciones') %}class="activo" aria-current="page"{% endif %}>Cotizaciones</a>
+        <a href="{{ url_for('asesor_pedidos') }}" {% if request.endpoint and request.endpoint.startswith('asesor_pedidos') %}class="activo" aria-current="page"{% endif %}>Pedidos</a>
+      </div>
+    </details>
+    <a href="{{ url_for('asesor_bitacora') }}" {% if request.endpoint == 'asesor_bitacora' %}class="activo" aria-current="page"{% endif %}>Mi bitácora</a>
+    {% else %}
+    <a href="{{ url_for('asesor_mensajes') }}" {% if request.endpoint and request.endpoint.startswith('asesor_mensaje') %}class="activo" aria-current="page"{% endif %}>Mensajes de clientes{% if n_mensajes_asesor %}<span class="contador">{{ n_mensajes_asesor }}</span>{% endif %}</a>
+    {% endif %}
+  </nav>
+  {% endif %}
+  {% if usuario and usuario.rol == 'supervisor' %}
+  <nav class="menu" aria-label="Menú del supervisor">
+    <a href="{{ url_for('trabajador_inicio') }}" {% if request.endpoint and request.endpoint.startswith('trabajador_inicio') %}class="activo" aria-current="page"{% endif %}>Inicio</a>
+    <details class="menu-grupo{% if request.endpoint and request.endpoint.startswith(('asesor_clientes', 'trab_contactos')) %} grupo-activo{% endif %}" {% if request.endpoint and request.endpoint.startswith(('asesor_clientes', 'trab_contactos')) %}open{% endif %}>
+      <summary>Clientes <span class="menu-flecha" aria-hidden="true">▾</span></summary>
+      <div class="menu-submenu">
+        <a href="{{ url_for('asesor_clientes') }}" {% if request.endpoint and request.endpoint.startswith('asesor_clientes') %}class="activo" aria-current="page"{% endif %}>Directorio de clientes</a>
+        <a href="{{ url_for('trab_contactos') }}" {% if request.endpoint and request.endpoint.startswith('trab_contactos') %}class="activo" aria-current="page"{% endif %}>Contactos</a>
+      </div>
+    </details>
+    <details class="menu-grupo{% if request.endpoint and request.endpoint.startswith(('trab_escalamiento', 'trab_solicitudes_web')) %} grupo-activo{% endif %}" {% if request.endpoint and request.endpoint.startswith(('trab_escalamiento', 'trab_solicitudes_web')) %}open{% endif %}>
+      <summary>Atención{% if n_abiertos or n_solicitudes %}<span class="contador" title="Pendientes de atención">{{ n_abiertos + n_solicitudes }}</span>{% endif %} <span class="menu-flecha" aria-hidden="true">▾</span></summary>
+      <div class="menu-submenu">
+        <a href="{{ url_for('trab_escalamientos') }}" {% if request.endpoint and request.endpoint.startswith('trab_escalamiento') %}class="activo" aria-current="page"{% endif %}>Escalamientos{% if n_abiertos %}<span class="contador" title="Escalamientos abiertos">{{ n_abiertos }}</span>{% endif %}</a>
+        <a href="{{ url_for('trab_solicitudes_web') }}" {% if request.endpoint and request.endpoint.startswith('trab_solicitudes_web') %}class="activo" aria-current="page"{% endif %}>Solicitudes web{% if n_solicitudes %}<span class="contador" title="Solicitudes sin atender">{{ n_solicitudes }}</span>{% endif %}</a>
+      </div>
+    </details>
+    <details class="menu-grupo{% if request.endpoint and request.endpoint.startswith(('trab_cotizacion', 'trab_pedido')) %} grupo-activo{% endif %}" {% if request.endpoint and request.endpoint.startswith(('trab_cotizacion', 'trab_pedido')) %}open{% endif %}>
+      <summary>Documentos comerciales <span class="menu-flecha" aria-hidden="true">▾</span></summary>
+      <div class="menu-submenu">
+        <a href="{{ url_for('trab_cotizaciones') }}" {% if request.endpoint and request.endpoint.startswith('trab_cotizacion') %}class="activo" aria-current="page"{% endif %}>Cotizaciones</a>
+        <a href="{{ url_for('trab_pedidos') }}" {% if request.endpoint and request.endpoint.startswith('trab_pedido') %}class="activo" aria-current="page"{% endif %}>Pedidos</a>
+      </div>
+    </details>
+    <a href="{{ url_for('trab_stock') }}" {% if request.endpoint and request.endpoint.startswith('trab_stock') %}class="activo" aria-current="page"{% endif %}>Stock</a>
+    <a href="{{ url_for('trab_reglas_comerciales') }}" {% if request.endpoint == 'trab_reglas_comerciales' %}class="activo" aria-current="page"{% endif %}>Reglas comerciales</a>
+    <a href="{{ url_for('trab_bitacora') }}" {% if request.endpoint and request.endpoint.startswith('trab_bitacora') %}class="activo" aria-current="page"{% endif %}>Bitácora</a>
+  </nav>
+  {% endif %}
+  <main id="contenido">
+    {% if modo_datos == 'empresa' %}
+    <aside class="aviso-datos aviso-empresa" role="note">
+      <span class="aviso-icono" aria-hidden="true">✓</span>
+      <span><strong>Catálogo de productos SEGCAL.</strong> Las existencias son ficticias para pruebas, los precios se confirman con el equipo y las cuentas son de demostración.</span>
+    </aside>
+    {% else %}
+    <aside class="aviso-datos aviso-demo" role="note">
+      <span class="aviso-icono" aria-hidden="true">i</span>
+      <span><strong>Entorno de demostración.</strong> Catálogo, precios, existencias y cuentas son datos ficticios.</span>
+    </aside>
+    {% endif %}
+    {% with mensajes = get_flashed_messages(with_categories=true) %}
+      {% for categoria, texto in mensajes %}<p class="aviso {{ categoria }}" role="alert">{{ texto }}</p>{% endfor %}
+    {% endwith %}
+    {% block contenido %}{% endblock %}
+  </main>
+  {% if flujo_clientes_activo and (not usuario or usuario.rol == 'cliente') %}
+  <a class="chat-flotante" href="{{ url_for('cliente_chat') if usuario else url_for('asistente') }}" aria-label="Abrir asistente comercial de SEGCAL">
+    <span class="chat-flotante-texto">¿Necesitas ayuda? Te ayudo a cotizar</span>
+    <span class="chat-flotante-avatar" aria-hidden="true">🤖</span>
+  </a>
+  {% endif %}
+  <footer><span>SEGCAL · Agente SIE</span><span>GE703 · Grupo 3 · Uso local</span></footer>
+</body>
+</html>

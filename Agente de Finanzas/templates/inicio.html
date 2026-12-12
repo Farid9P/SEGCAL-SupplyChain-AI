@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Finanzas · SEGCAL</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='finanzas.css') }}">
+</head>
+<body>
+{% include "_cabecera.html" %}
+<main class="ancho" id="contenido">
+  <h1>Facturación</h1>
+  <p class="modo">{{ 'Datos sintéticos · modo de ensayo' if demo else 'Modo integrado · facturas de prueba' }}</p>
+  {% for mensaje in get_flashed_messages() %}<p class="aviso" role="status">{{ mensaje }}</p>{% endfor %}
+  <dl class="saldos indicadores">
+    <div><dt>Expedientes de despacho</dt><dd>{{ expedientes | length }}</dd></div>
+    <div><dt>Por revisar o facturar</dt><dd>{{ por_facturar }}</dd></div>
+    <div><dt>Facturas de prueba</dt><dd>{{ facturados }}</dd></div>
+  </dl>
+  {% if not orden %}
+    <section>
+      <h2>Expedientes despachados</h2>
+      {% if expedientes %}
+      <div class="tabla">
+        <table>
+          <thead><tr><th>OC</th><th>Guías</th><th>Último despacho</th><th>Facturación</th><th>Acción</th></tr></thead>
+          <tbody>{% for expediente in expedientes %}
+            <tr>
+              <th scope="row">{{ expediente.orden }}</th>
+              <td>{{ expediente.guias or '—' }}</td>
+              <td>{{ expediente.ultimo_despacho or '—' }}</td>
+              <td>{{ 'Factura ' ~ expediente.folio if expediente.folio else 'Por revisar o facturar' }}</td>
+              <td><a href="{{ url_for('inicio', orden=expediente.orden) }}"
+                     aria-label="Abrir expediente {{ expediente.orden }}">Abrir expediente</a></td>
+            </tr>
+          {% endfor %}</tbody>
+        </table>
+      </div>
+      {% else %}
+      <p>Usa <strong>Sincronizar despachos</strong> para cargar los expedientes enviados por Logística.</p>
+      {% endif %}
+    </section>
+  {% else %}
+    <a href="{{ url_for('inicio') }}">Volver a expedientes despachados</a>
+    <section>
+      <h2>Orden {{ orden }}</h2>
+      <p class="estado {{ 'alerta' if resultado.estado == 'PENDIENTE_DE_REVISION' else 'valido' }}">
+        {{ resultado.estado | replace('_', ' ') }}</p>
+      {% set revision = resultado.verificacion_orquestador if factura else doc.verificacion %}
+      {% if revision %}<p class="modo">Orquestador · {{ revision.estado | replace('_', ' ') }} · {{ revision.siguiente }}</p>{% endif %}
+      <dl class="saldos">
+        <div><dt>Despachado pendiente de facturar</dt><dd>{{ (0 if factura else pendiente) | soles }}</dd></div>
+        <div><dt>Saldo por cobrar</dt><dd>{{ saldo_factura | soles if factura else 'Sin cuenta registrada' }}</dd></div>
+      </dl>
+      {% if resultado.motivos %}
+        <ul>{% for motivo in resultado.motivos %}<li>{{ motivo }}</li>{% endfor %}</ul>
+        <p>Responsable · {{ resultado.responsable }}</p>
+      {% endif %}
+      <dl class="documentos">
+        <div><dt>OC del cliente</dt><dd>{{ doc.pedido.oc_ref if doc.pedido else resultado.oc_ref or '—' }}</dd></div>
+        <div><dt>Pedido</dt><dd>{{ doc.pedido.codigo if doc.pedido else resultado.pedido or '—' }}</dd></div>
+        <div><dt>Cotización</dt><dd>{% if doc.pedido %}{{ doc.pedido.cotizacion }} · v{{ doc.pedido.version }}{% elif resultado.cotizacion %}{{ resultado.cotizacion }} · v{{ resultado.version }}{% else %}—{% endif %}</dd></div>
+        <div><dt>Cliente</dt><dd>{{ doc.pedido.cliente if doc.pedido else '—' }}</dd></div>
+        <div><dt>Condición de pago</dt><dd>{{ doc.pedido.medio_pago | replace('_',' ') if doc.pedido else '—' }}</dd></div>
+        <div><dt>Guía</dt><dd>{{ doc.guias | join(', ') or '—' }}</dd></div>
+        <div><dt>Conformidad</dt><dd>{{ conformidad.referencia if conformidad else 'Pendiente' }}</dd></div>
+      </dl>
+      {% if resultado.cantidades %}
+      <div class="tabla"><table>
+        <thead><tr><th>SKU</th><th>Pedido</th><th>Guía</th><th>Aceptado</th></tr></thead>
+        <tbody>{% for fila in resultado.cantidades %}<tr><th scope="row">{{ fila.sku }}</th>
+          <td>{{ fila.pedido }}</td><td>{{ fila.guia }}</td><td>{{ fila.aceptado or '—' }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% endif %}
+    </section>
+    {% if factura %}
+      <section><h2>Factura de prueba {{ factura.folio }}</h2>
+        <p>Emitida el {{ factura.emision }} · Vence el {{ factura.vencimiento }} · {{ factura.centavos | soles }}</p>
+        <a class="boton secundario" href="{{ url_for('descargar_factura', orden=orden) }}">Descargar factura PDF</a>
+        <form class="compartir-factura" method="post" action="{{ url_for('abrir_whatsapp', orden=orden) }}"
+              target="_blank" rel="noopener noreferrer">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <label>WhatsApp del cliente
+            <input type="tel" name="telefono" maxlength="30" required value="{{ telefono }}"
+                   aria-describedby="ayuda-whatsapp">
+          </label>
+          <p class="modo" id="ayuda-whatsapp">Para la demo, usa tu propio número de prueba. Descarga el PDF y adjúntalo en el chat antes de enviar.</p>
+          <button type="submit">Abrir chat en WhatsApp</button>
+        </form>
+      </section>
+    {% else %}
+      <div class="acciones">
+        {% if doc.pedido and doc.guia and not doc.motivos %}
+        <section><h2>Conformidad del cliente</h2>
+          <form method="post" enctype="multipart/form-data" action="{{ url_for('leer_constancia', orden=orden) }}">
+            <input type="hidden" name="csrf" value="{{ session.csrf }}">
+            <label>Constancia en PDF<input type="file" name="archivo" accept="application/pdf,.pdf" required></label>
+            <p class="modo">El PDF se envía a OpenAI para extraer los campos. Podrás revisarlos antes de guardar.</p>
+            <button type="submit">Leer y revisar PDF</button>
+          </form>
+          <hr>
+          <form method="post" action="{{ url_for('decidir', orden=orden) }}">
+            <input type="hidden" name="csrf" value="{{ session.csrf }}">
+            <label>Operador<input name="actor" maxlength="120" required value="{{ session.actor | default('') }}"></label>
+            <label>Referencia del documento<input name="referencia" maxlength="120" required value="{{ conformidad.referencia if conformidad else '' }}"></label>
+            <label>Persona que dio conformidad<input name="confirmante" maxlength="120" required value="{{ conformidad.confirmante if conformidad else '' }}"></label>
+            <label>Fecha de conformidad<input type="date" name="fecha" required value="{{ conformidad.fecha if conformidad else '' }}"></label>
+            {% for fila in doc.pedido['items'] %}
+            <label>Cantidad aceptada · {{ fila.sku }}
+              <input type="number" step="any" min="0" name="cantidad_{{ fila.sku }}" required value="{{ aceptado.get(fila.sku | upper, '') }}">
+            </label>
+            {% endfor %}
+            <button name="accion" value="conformidad">Guardar conformidad</button>
+          </form>
+        </section>
+        {% endif %}
+        <section><h2>Factura de prueba</h2>
+          <form method="post" action="{{ url_for('decidir', orden=orden) }}">
+            <input type="hidden" name="csrf" value="{{ session.csrf }}">
+            <label>Operador<input name="actor" maxlength="120" required value="{{ session.actor | default('') }}"></label>
+            <label>Folio<input name="folio" maxlength="40" required></label>
+            <label>Importe en PEN<input name="importe" type="number" min="0.01" step="0.01" required value="{{ '%.2f' | format(doc.importe / 100) if doc.importe is not none else '' }}"></label>
+            <label>Fecha de emisión<input name="emision" type="date" required></label>
+            <label>Fecha de vencimiento<input name="vencimiento" type="date" required></label>
+            <button name="accion" value="facturar">Registrar factura de prueba</button>
+            <button class="secundario" name="accion" value="evaluar" formnovalidate>Evaluar expediente</button>
+          </form>
+        </section>
+      </div>
+    {% endif %}
+    <section><h2>Bitácora</h2>
+    {% for registro in registros %}
+      <details><summary>{{ registro.fecha }} · {{ registro.actor }} · {{ registro.accion }} · {{ registro.estado | replace('_', ' ') }}</summary>
+        <pre>{{ registro.evidencia }}</pre>
+      </details>
+    {% else %}<p>Las decisiones registradas aparecerán aquí.</p>{% endfor %}
+    </section>
+  {% endif %}
+</main>
+</body>
+</html>

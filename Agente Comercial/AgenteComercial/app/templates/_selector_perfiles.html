@@ -1,0 +1,21 @@
+{% if perfiles_disponibles %}
+<form class="selector-perfiles" method="post" action="{{ url_for('cambiar_perfil_demo') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label class="solo-lector" for="perfil-demo">Perfil de prueba</label>
+  <select id="perfil-demo" name="perfil" required>
+    <option value="">{{ 'Cambiar perfil' if usuario else 'Elegir perfil' }}</option>
+    <optgroup label="Equipo comercial">
+      {% for perfil in perfiles_disponibles if perfil.rol != 'cliente' %}
+      <option value="{{ perfil.id }}">{{ perfil.rol | capitalize }}</option>
+      {% endfor %}
+    </optgroup>
+    {% set clientes = perfiles_disponibles | selectattr('rol', 'equalto', 'cliente') | list %}
+    {% if clientes %}
+    <optgroup label="Clientes">
+      {% for perfil in clientes %}<option value="{{ perfil.id }}">{{ perfil.empresa }}</option>{% endfor %}
+    </optgroup>
+    {% endif %}
+  </select>
+  <button type="submit" class="boton-cuenta">{{ 'Cambiar' if usuario else 'Entrar' }}</button>
+</form>
+{% endif %}

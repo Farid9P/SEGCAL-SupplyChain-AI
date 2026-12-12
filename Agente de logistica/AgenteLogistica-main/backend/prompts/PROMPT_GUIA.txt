@@ -1,0 +1,17 @@
+Lee la guía de remisión adjunta y devuelve SOLO los datos pedidos en el esquema JSON. (El sistema arma el Excel: tú no generes archivos.)
+
+REGLAS DE DATOS:
+- Una entrada en items por cada ítem de la guía, incluyendo los de todas las páginas.
+- Los datos de cabecera (ID GUIA, observaciones, RUC, nombre del cliente, fechas) van una sola vez.
+- id_guia: serie y correlativo completos de la guía (ej. T001-00001168).
+- observaciones: copia COMPLETAS las observaciones tal como aparecen (ej. "OC 2393 ATACOCHA"). El número de OC sale de ahí; NO calcules el ID ORDEN: lo hace el sistema (año de la fecha de emisión + guion + número con 6 dígitos). Si las observaciones no traen un número de OC o traen más de uno, déjalas tal cual: el sistema lo detecta y lo resalta.
+- El cliente es el DESTINATARIO de la guía (cliente_ruc, nombre_cliente); el remitente (quien emite la guía) va solo en remitente_nombre y remitente_ruc.
+- id_producto y cliente_ruc como texto (no pierdas ceros iniciales).
+- cantidad como número entero; unidad tal como aparece en la guía (PAR, UNIDAD, etc.).
+- Respeta la descripción completa del producto, uniendo las líneas que estén cortadas.
+- Fechas en formato AAAA-MM-DD: fecha_emision y fecha_traslado (fecha de inicio de traslado).
+- placa del vehículo y conductor (nombre) si aparecen; si no, cadena vacía.
+- Si algún dato falta o es ilegible, usa cadena vacía o null, según su tipo, y márcalo como dudoso.
+- El precio unitario de cada línea se deja en null para las guías.
+- Nombres válidos en campos_dudosos de cabecera: id_guia, observaciones, cliente_ruc, cliente_nombre, fecha_traslado.
+- Nombres válidos en campos_dudosos de cada línea: id_producto, cantidad, unidad, descripcion.

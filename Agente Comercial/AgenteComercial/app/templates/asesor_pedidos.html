@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block titulo %}Pedidos · Copiloto{% endblock %}
+{% block contenido %}
+<h1>Pedidos de clientes</h1>
+<p class="nota">Consulta las OCs, sus ventanas estimadas y su estado comercial. La ventana es orientativa y puede cambiar si ocurre una incidencia.</p>
+<form method="get" class="filtros">
+  <label>Buscar <input type="search" name="q" value="{{ q }}" maxlength="60" placeholder="pedido, OC o empresa"></label>
+  <label>Estado <select name="estado"><option value="">Todos</option>{% for x in estados %}<option value="{{ x }}" {% if x == estado %}selected{% endif %}>{{ {'ACTIVOS':'Activos','ESPERA_REPOSICION':'En espera de reposición','ALTERNATIVA_PROPUESTA':'Alternativa por responder','ACEPTADO_PARCIAL':'Aceptados parcialmente','ACEPTADO':'Aceptados','RECHAZADO':'Rechazados','CANCELADO':'Cancelados'}.get(x, x | estado) }}</option>{% endfor %}</select></label>
+  <button class="primario" type="submit">Filtrar</button>
+</form>
+{% if filas %}<div class="tabla-ancha"><table><caption class="solo-lector">Pedidos de clientes</caption>
+  <thead><tr><th>Pedido SEGCAL</th><th>Cliente</th><th>OC del cliente</th><th>Cotización de origen</th><th>Pago</th><th>Estado comercial</th><th>Estado logístico</th><th>Ventana estimada</th><th>Actualizado</th><th>Documentos y gestión</th></tr></thead>
+  <tbody>{% for p in filas %}<tr>
+    <td><strong>{{ p.codigo }}</strong></td><td>{{ p.empresa }}</td><td>{{ p.oc_ref }}</td><td>{{ p.cotizacion_codigo }}</td><td>{{ p.medio_pago | medio_pago }}</td>
+    <td><span class="etiqueta {{ p.estado | lower }}">{% if p.motivo == 'ESPERA_REPOSICION' %}En espera de reposición{% else %}{{ p.estado | estado }}{% endif %}</span></td>
+    <td>{% if p.logistica and p.logistica.estado != 'NO_DISPONIBLE' %}<span class="etiqueta {% if p.logistica.incidente %}incidencia-logistica{% elif p.logistica.estado == 'EN_CAMINO' %}logistica-camino{% else %}logistica-estado{% endif %}">{{ 'en almacén' if p.logistica.estado == 'EN_ALMACEN' else p.logistica.estado | lower | replace('_',' ') }}</span>{% if p.logistica.fuente == 'LOCAL_SINTETICO' %}<small> · prueba local</small>{% endif %}{% else %}<span class="nota">No disponible</span>{% endif %}</td>
+    <td>{% if p.estimacion_entrega %}<strong>{{ p.estimacion_entrega.fecha_desde | fecha }}{% if p.estimacion_entrega.fecha_hasta != p.estimacion_entrega.fecha_desde %} al {{ p.estimacion_entrega.fecha_hasta | fecha }}{% endif %}</strong><br><small>Orientativa</small>{% else %}Sin estimación{% endif %}</td>
+    <td>{{ p.actualizado | fecha }}</td><td><a href="{{ url_for('asesor_documentos_cliente', cliente_id=p.cliente_id, _anchor='pedido-' ~ p.id) }}">Gestionar entrega</a><br><a href="{{ url_for('descargar_pedido_pdf', ped_id=p.id) }}">Pedido PDF</a><br><a href="{{ url_for('descargar_ot_segcal_pdf', ped_id=p.id) }}">OT SEGCAL</a></td>
+  </tr>{% endfor %}</tbody>
+</table></div>{% else %}<section class="tarjeta"><p>No hay pedidos con esos filtros.</p></section>{% endif %}
+{% endblock %}

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conciliación · Finanzas</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='finanzas.css') }}"></head>
+<body>{% include "_cabecera.html" %}
+<main class="ancho" id="contenido">
+<h1>Conciliación bancaria</h1>
+{% for mensaje in get_flashed_messages() %}<p class="aviso" role="status">{{ mensaje }}</p>{% endfor %}
+{% macro monto(centavos, moneda) %}{{ moneda }} {{ '%.2f' | format(centavos / 100) }}{% endmacro %}
+<div class="acciones">
+<section><h2>Importar extracto o auxiliar</h2>
+<form action="{{ url_for('importar_auxiliar') }}" method="post" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ session.csrf }}">
+  <label>Origen<select name="tipo"><option value="banco">Cuenta corriente</option><option value="CXC">Cuentas por cobrar</option><option value="CXP">Cuentas por pagar</option></select></label>
+  <label>Archivo XLSX o CSV<input type="file" name="archivo" accept=".xlsx,.csv" required></label>
+  <button>Importar</button>
+</form></section>
+<section><h2>Saldos de auxiliares</h2>
+  <dl class="saldos">{% for grupo, total in resumen.items() %}
+    <div><dt>{{ 'Por cobrar' if grupo[0] == 'CXC' else 'Por pagar' }}</dt><dd>{{ monto(total, grupo[1]) }}</dd></div>
+  {% else %}<div>Importa un auxiliar o registra una factura.</div>{% endfor %}</dl>
+</section>
+</div>
+{% if movimiento %}
+<section id="aplicar"><h2>Revisar movimiento {{ movimiento.movimiento }}</h2>
+  <p>{{ movimiento.cuenta }} · {{ movimiento.fecha }} · {{ monto(movimiento.centavos, movimiento.moneda) }} · Referencia {{ movimiento.referencia or 'sin identificar' }}</p>
+  {% if exactos|length == 1 %}<p class="estado valido">Referencia única · {{ exactos[0].referencia }}</p>
+  {% elif exactos %}<p class="estado alerta">Referencia ambigua</p>
+  {% else %}<p class="estado alerta">Sin coincidencia exacta</p>{% endif %}
+  {% if candidatos %}
+  <form action="{{ url_for('aplicar_movimiento') }}" method="post">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <input type="hidden" name="movimiento_id" value="{{ movimiento.id }}">
+    <label>Documento a aplicar<select name="documento_id" required>
+       <option value="">Seleccionar</option>
+       {% for d in candidatos %}<option value="{{ d.id }}"{% if exactos|length == 1 and exactos[0].id == d.id %} selected{% endif %}>{{ d.referencia }} · {{ d.tercero }} · {{ monto(d.saldo, d.moneda) }}</option>{% endfor %}
+    </select></label>
+    <label>Operador<input name="actor" maxlength="120" required value="{{ session.actor | default('') }}"></label>
+    <label>Motivo y evidencia de aplicación manual<input name="motivo" maxlength="500"></label>
+    <button>Confirmar aplicación</button>
+  </form>
+  {% else %}<p>Revisa el auxiliar. No hay un documento con signo, moneda, fecha y saldo compatibles.</p>{% endif %}
+</section>
+{% endif %}
+<section><h2>Movimientos de cuenta corriente</h2>
+<div class="tabla"><table><thead><tr><th>Cuenta y movimiento</th><th>Fecha</th><th>Referencia</th><th>Importe</th><th>Conciliación</th></tr></thead>
+<tbody>{% for b in banco %}
+<tr><td>{{ b.cuenta }} · {{ b.movimiento }}</td><td>{{ b.fecha }}</td><td>{{ b.referencia or '—' }}</td><td>{{ monto(b.centavos, b.moneda) }}</td>
+<td>{% if b.documento_id %}{{ b.aplicado_a }} · {{ b.actor }}<br><small>{{ b.motivo }}</small>{% else %}<a href="{{ url_for('conciliacion', movimiento=b.id, _anchor='aplicar') }}">Revisar</a>{% endif %}</td></tr>
+{% else %}<tr><td colspan="5">Importa los movimientos de la cuenta.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+<section id="auxiliares"><h2>Cuentas por cobrar y por pagar</h2>
+<div class="tabla"><table><thead><tr><th>Tipo</th><th>Referencia y tercero</th><th>Saldo inicial</th><th>Saldo pendiente</th></tr></thead>
+<tbody>{% for d in cuentas %}<tr><td>{{ d.tipo }}</td><td>{{ d.referencia }} · {{ d.tercero }}</td>
+<td>{{ monto(d.saldo_inicial, d.moneda) }}</td><td>{{ monto(d.saldo, d.moneda) }}</td></tr>
+{% else %}<tr><td colspan="4">Todavía no hay documentos.</td></tr>{% endfor %}</tbody></table></div></section>
+<section><h2>Comprobar el cierre de la cuenta</h2>
+<form action="{{ url_for('comprobar_cierre') }}" method="post">
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+<div class="acciones">
+  <label>Cuenta<input name="cuenta" required></label><label>Moneda<input name="moneda" value="PEN" maxlength="3" required></label>
+  <label>Desde<input type="date" name="desde" required></label><label>Hasta<input type="date" name="hasta" required></label>
+  <label>Saldo inicial del extracto<input type="number" step="0.01" name="apertura" required></label>
+  <label>Saldo final del extracto<input type="number" step="0.01" name="cierre" required></label>
+</div><button>Comparar saldos</button>
+</form>
+{% if cuadre %}
+<p class="aviso">{{ cuadre.cuenta }} · Calculado {{ monto(cuadre.estimado, cuadre.moneda) }} · Banco {{ monto(cuadre.banco, cuadre.moneda) }} · Diferencia {{ monto(cuadre.diferencia, cuadre.moneda) }} · {{ cuadre.pendientes }} sin aplicar</p>
+{% endif %}
+</section></main></body></html>

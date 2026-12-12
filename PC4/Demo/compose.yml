@@ -1,0 +1,149 @@
+x-openai: &openai
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4.1-mini}
+  OPENAI_DOCUMENT_MODEL: ${OPENAI_DOCUMENT_MODEL:-gpt-4.1-mini}
+x-web: &web
+  build: .
+  image: segcal-pc4-web
+  volumes:
+    - "../../Agente Comercial/AgenteComercial:/workspace/Agente Comercial/AgenteComercial:ro"
+    - "../../Agente de Finanzas:/workspace/Agente de Finanzas:ro"
+    - "../../Orquestador SIE:/workspace/Orquestador SIE:ro"
+    - "../../Integracion SIE:/integracion:ro"
+    - "ensayo:/ensayo"
+x-config-web: &config-web
+  <<: *openai
+  MODO_DATOS: logistica_demo
+  MODO_IA: auto
+  FLUJOS_ACTIVOS: ambos
+  DB_PATH: /ensayo/comercial.sqlite
+  SEED_PASSWORD: Demo-PC4
+  SIE_LOGISTICA_URL: http://logistica:8000
+  SIE_COMERCIAL_URL: http://comercial:5000
+  SIE_ORQUESTADOR_URL: ""
+  SIE_FALLBACK_SINTETICO: "false"
+  SIE_FINANZAS_TOKEN: segcal-token-solo-demo-local
+  SIE_ORQUESTADOR_TOKEN: segcal-orquestador-solo-demo-local
+  SIE_PC4_ORQUESTADOR_URL: http://orquestador:5011
+  SIE_COMERCIAL_COOKIE: segcal_comercial_pc4
+  PC4_CONFIRMAR_ENTREGA: "1"
+  SIE_LOGISTICA_MAPA_PATH: "/workspace/Agente Comercial/AgenteComercial/data/mapa_productos_logistica.csv"
+  PYTHONPATH: "/integracion:/workspace/Agente Comercial/AgenteComercial"
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: pc4
+      POSTGRES_PASSWORD: pc4_demo
+      POSTGRES_DB: pc4
+    volumes:
+      - postgres-demo:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "pc4", "-d", "pc4"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  logistica:
+    build: "../../Agente de logistica/AgenteLogistica-main"
+    environment:
+      <<: *openai
+      DATABASE_URL: postgresql://pc4:pc4_demo@db:5432/pc4
+      FECHA_SIMULADA: "2026-12-11"
+      WHATSAPP_MODO: simulado
+      PYTHONPATH: "/integracion:/app"
+    volumes:
+      - "../../Integracion SIE:/integracion:ro"
+      - "./sembrar_logistica.py:/demo/sembrar_logistica.py:ro"
+    command: ["sh", "-c", "python /demo/sembrar_logistica.py && exec uvicorn backend.main:app --host 0.0.0.0 --port 8000"]
+    ports:
+      - "127.0.0.1:18000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/estado', timeout=3)"]
+      interval: 4s
+      timeout: 4s
+      retries: 20
+  comercial:
+    <<: *web
+    working_dir: "/workspace/Agente Comercial/AgenteComercial"
+    command: ["python", "-m", "flask", "--app", "run", "run", "--host", "0.0.0.0"]
+    environment:
+      <<: *config-web
+      PC4_PERFILES_DEMO: "1"
+    ports:
+      - "127.0.0.1:15000:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5000/login', timeout=3)"]
+      interval: 4s
+      timeout: 4s
+      retries: 20
+  orquestador:
+    <<: *web
+    working_dir: "/workspace/Orquestador SIE"
+    command: ["python", "app.py", "--host", "0.0.0.0"]
+    environment:
+      SIE_COMERCIAL_URL: http://comercial:5000
+      SIE_LOGISTICA_URL: http://logistica:8000
+      SIE_FINANZAS_TOKEN: segcal-token-solo-demo-local
+      SIE_ORQUESTADOR_TOKEN: segcal-orquestador-solo-demo-local
+      PYTHONPATH: /integracion
+    depends_on:
+      comercial:
+        condition: service_healthy
+      logistica:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5011/api/estado', timeout=3)"]
+      interval: 4s
+      timeout: 4s
+      retries: 15
+  finanzas:
+    <<: *web
+    working_dir: "/workspace/Agente de Finanzas"
+    command: ["python", "app.py", "--db", "/ensayo/finanzas.sqlite", "--host", "0.0.0.0"]
+    environment:
+      <<: *openai
+      SIE_ORQUESTADOR_TOKEN: segcal-orquestador-solo-demo-local
+      SIE_PC4_ORQUESTADOR_URL: http://orquestador:5011
+      PYTHONPATH: /integracion
+    ports:
+      - "127.0.0.1:15001:5001"
+    depends_on:
+      orquestador:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5001/', timeout=3)"]
+      interval: 4s
+      timeout: 4s
+      retries: 15
+  panel:
+    <<: *web
+    working_dir: /demo
+    command: ["python", "-m", "flask", "--app", "demo_web", "run", "--host", "0.0.0.0", "--port", "5010"]
+    environment: *config-web
+    volumes:
+      - "../../Agente Comercial/AgenteComercial:/workspace/Agente Comercial/AgenteComercial:ro"
+      - "./demo_web.py:/demo/demo_web.py:ro"
+      - "./templates:/demo/templates:ro"
+      - "./static:/demo/static:ro"
+      - "ensayo:/ensayo"
+    ports:
+      - "127.0.0.1:15010:5010"
+    depends_on:
+      comercial:
+        condition: service_healthy
+      logistica:
+        condition: service_healthy
+      finanzas:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5010/api/estado', timeout=3)"]
+      interval: 4s
+      timeout: 4s
+      retries: 15
+volumes:
+  postgres-demo:
+  ensayo:

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block titulo %}Avisos internos{% endblock %}
+{% block contenido %}
+<div class="titulo-acciones"><div><h1>Avisos internos</h1><p class="nota">Alertas para dar seguimiento a clientes, excepciones y solicitudes comerciales.</p></div>
+  {% if n_notificaciones_internas %}<form method="post" action="{{ url_for('notificaciones_internas_marcar_leidas') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secundario" type="submit">Marcar todas como leídas</button></form>{% endif %}
+</div>
+{% if filas %}<section class="notificaciones" aria-label="Avisos internos">
+  {% for n in filas %}<article class="notificacion {% if not n.leida %}no-leida{% endif %}{% if n.tipo == 'INCIDENCIA_LOGISTICA' %} notificacion-incidencia{% elif n.tipo == 'ESTADO_LOGISTICO' %} notificacion-logistica{% endif %}">
+    <div class="notificacion-cabecera"><strong>{{ n.titulo }}</strong><time datetime="{{ n.creada }}">{{ n.creada | fecha }}</time></div>
+    <p>{{ n.mensaje }}</p>
+    {% if n.empresa %}<small>Cliente: {{ n.empresa }}</small>{% endif %}
+    <form method="post" action="{{ url_for('notificaciones_internas_abrir', notif_id=n.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="enlace-oscuro" type="submit">Abrir seguimiento</button></form>
+  </article>{% endfor %}
+</section>{% else %}<section class="tarjeta estado-vacio"><p>No tienes avisos internos.</p></section>{% endif %}
+{% endblock %}

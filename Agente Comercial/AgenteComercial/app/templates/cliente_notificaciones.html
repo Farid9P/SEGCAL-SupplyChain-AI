@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block titulo %}Notificaciones{% endblock %}
+{% block contenido %}
+<div class="titulo-acciones"><div><h1>Notificaciones</h1><p class="nota">Actualizaciones de tus cotizaciones y pedidos en un solo lugar.</p></div>
+  {% if no_leidas %}<form method="post" action="{{ url_for('cliente_notificaciones_marcar_leidas') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="secundario" type="submit">Marcar todas como leídas</button></form>{% endif %}
+</div>
+{% if filas %}<section class="notificaciones" aria-label="Lista de notificaciones">
+  {% for n in filas %}<article class="notificacion {% if not n.leida %}no-leida{% endif %}">
+    <div class="notificacion-cabecera"><strong>{{ n.titulo }}</strong><time datetime="{{ n.creada }}">{{ n.creada | fecha }}</time></div>
+    <p>{{ n.mensaje }}</p>
+    {% if n.pedido_id or n.cotizacion_id or n.tipo == 'ASESOR_MENSAJE' %}<form method="post" action="{{ url_for('cliente_notificacion_abrir', notif_id=n.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="enlace-oscuro" type="submit">{% if n.pedido_id %}Ver pedido {{ n.pedido_codigo }}{% elif n.cotizacion_id %}Ver cotización {{ n.numero }}-v{{ n.version }}{% else %}Abrir chat con el asesor{% endif %}</button></form>{% endif %}
+  </article>{% endfor %}
+</section>{% else %}<section class="tarjeta estado-vacio"><p>Aún no tienes notificaciones.</p><a class="primario" href="{{ url_for('cliente_chat') }}">Volver al asistente</a></section>{% endif %}
+{% endblock %}

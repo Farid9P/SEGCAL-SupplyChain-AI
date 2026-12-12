@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block titulo %}Cotizaciones · Copiloto{% endblock %}
+{% block contenido %}
+<h1>Cotizaciones de clientes</h1>
+<p class="nota">Consulta el historial comercial. Para editar o registrar una OC, abre la atención del cliente; toda operación vuelve a validarse con el motor.</p>
+<form method="get" class="filtros">
+  <label>Buscar <input type="search" name="q" value="{{ q }}" maxlength="60" placeholder="código o empresa"></label>
+  <label>Estado <select name="estado"><option value="">Todos</option>{% for x in estados %}<option value="{{ x }}" {% if x == estado %}selected{% endif %}>{{ x | estado }}</option>{% endfor %}</select></label>
+  <label><input type="checkbox" name="versiones" value="ultima" {% if solo_ultima %}checked{% endif %}> Mostrar solo la última versión</label>
+  <button class="primario" type="submit">Filtrar</button>
+</form>
+{% if filas %}<div class="tabla-ancha"><table><caption class="solo-lector">Cotizaciones de los clientes</caption>
+  <thead><tr><th>Código</th><th>Cliente</th><th>Estado</th><th>Creada</th><th class="der">Total (sin IGV)</th><th></th></tr></thead>
+  <tbody>{% for c in filas %}<tr><td><strong>{{ c.codigo }}</strong></td><td>{{ c.empresa }}</td><td><span class="etiqueta {{ c.estado | lower }}">{{ c.estado | estado }}</span></td><td>{{ c.creado | fecha }}</td><td class="der">{{ c.total | soles }}</td><td><a href="{{ url_for('asesor_atender_cliente', cliente_id=c.cliente_id, _anchor='cotizacion-' ~ c.id) }}">Abrir</a><br><a href="{{ url_for('descargar_cotizacion_pdf', cot_id=c.id) }}">PDF</a></td></tr>{% endfor %}</tbody>
+</table></div>{% else %}<section class="tarjeta"><p>No hay cotizaciones con esos filtros.</p></section>{% endif %}
+{% endblock %}

@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% block titulo %}Asistente de cotización{% endblock %}
+{% block contenido %}
+{% set chat_endpoint = 'asistente' if visitante else 'cliente_chat_enviar' %}
+<h1>Asistente de cotización</h1>
+{% if visitante %}
+  <p class="aviso-datos aviso-empresa">Puedes cotizar como visitante, sin crear cuenta. Primero armamos tu borrador; antes de emitir la cotización te pediré autorización y tus datos de contacto.</p>
+{% else %}
+  <p class="aviso-datos aviso-empresa">Hola, {{ perfil.representante }}. Usaremos los datos guardados de {{ perfil.empresa }} para tus cotizaciones y pedidos. <a href="{{ url_for('cliente_perfil') }}">Editar mi cuenta</a></p>
+{% endif %}
+{% if ia.modo == 'guiado' %}
+<p class="nota" data-ia="guiado">Modo guiado: esta conversación funciona sin OpenAI. Para precios pendientes, faltantes o condiciones especiales, el agente aplica las reglas comerciales o escala el caso.</p>
+{% elif not ia.disponible %}
+<p class="nota" data-ia="pausa">{% if ia.ultimo_fallo %}La IA falló en tu último mensaje. {% endif %}OpenAI está en pausa; el chat funciona en modo guiado. Para precios pendientes, faltantes o condiciones especiales, el agente aplica las reglas comerciales o escala el caso.</p>
+{% elif ia.ultimo_fallo %}
+<p class="nota" data-ia="activa">La IA falló en tu último mensaje; el chat sigue funcionando con reglas. Cuando OpenAI está activo, el texto general (hasta 300 caracteres) y un JSON mínimo de resultados se envían a OpenAI para entender y redactar. El motor conserva las decisiones. No escribas datos personales o sensibles.</p>
+{% else %}
+<p class="nota" data-ia="activa">OpenAI ayuda a entender el texto libre y a redactar frases más naturales a partir de un JSON mínimo del motor. El texto general (hasta 300 caracteres) y ese JSON se envían a OpenAI. El motor conserva las decisiones comerciales. No escribas datos personales o sensibles.</p>
+{% endif %}
+{% if op.estado == 'DATOS_VISITANTE' %}
+<p class="aviso atencion">Ya tienes un borrador. Completa la autorización y los datos de contacto para que el agente pueda emitir la cotización.</p>
+<p class="nota">La captura de datos de contacto se procesa en el flujo local y no se envía a OpenAI.</p>
+{% endif %}
+
+<section class="chat" aria-label="Conversación con el asistente">
+  <div class="mensajes" role="log" aria-live="polite">
+    {% for m in mensajes %}
+    <div class="burbuja {{ m.rol }}">
+      <span class="autor">{{ 'Tú' if m.rol == 'cliente' else 'Asistente' }}</span>
+      <p>{{ m.texto }}</p>
+    </div>
+    {% endfor %}
+    <span id="ultimo"></span>
+  </div>
+
+  <div class="controles">
+    {% if visitante and op.estado == 'DATOS_VISITANTE' and perfil and perfil.acepta_contacto and op.botones and op.botones[0][0] != 'confirmar_datos_pdf' %}
+    <details class="chat-plegable pdf-plegable">
+      <summary>Usar mis datos de contacto desde un PDF</summary>
+      <form method="post" action="{{ url_for('asistente') }}" enctype="multipart/form-data" class="pdf-contacto" data-typing="true">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Adjunta un PDF digital con tus datos de contacto
+          <input type="file" name="datos_pdf" accept="application/pdf,.pdf" required>
+        </label>
+        <button type="submit" name="accion" value="pdf_datos" class="secundario">Leer datos del PDF</button>
+        <small>No guardamos este archivo. Solo extraemos texto seleccionable; los documentos escaneados tendrás que completarlos aquí.</small>
+      </form>
+    </details>
+    {% endif %}
+    <details class="chat-plegable pdf-plegable">
+      <summary>Adjuntar PDF · cotización u OT</summary>
+      <form method="post" action="{{ url_for('asistente') if visitante else url_for('cliente_chat_documentos') }}" enctype="multipart/form-data" class="pdf-contacto" data-typing="true">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if visitante %}<input type="hidden" name="accion" value="adjuntar_documento">{% endif %}
+        <label>Tipo de documento
+          <select name="tipo_documento" required>
+            <option value="">Selecciona el tipo</option>
+            <option value="OT_CLIENTE">OT del cliente</option>
+            <option value="COTIZACION">Cotización de referencia</option>
+          </select>
+        </label>
+        <label>Adjunta un PDF digital
+          <input type="file" name="documento_pdf" accept="application/pdf,.pdf" required>
+        </label>
+        <button type="submit" class="secundario">Adjuntar al chat</button>
+        <small>Hasta 2 MB y 6 páginas. El archivo se procesa localmente, se guarda en esta atención y no se envía a OpenAI. Los PDF escaneados deben transcribirse manualmente.</small>
+      </form>
+    </details>
+    {% if op.form %}
+    <form method="post" action="{{ url_for(chat_endpoint) }}" class="oc-form" data-typing="true">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <h2>Tu orden de compra · {{ op.form.codigo }}</h2>
+      <p class="nota">Ingresa la referencia que aparece en tu propia OC. Al registrarla, SEGCAL genera automáticamente el folio interno PED-####. Los valores vienen de la cotización y se validan antes de crear el pedido.</p>
+      <label>Número de tu OC <input type="text" name="oc_ref" maxlength="40" required placeholder="ej. OC-2026-0147" autocomplete="off"></label>
+      <label>Medio de pago
+        <select name="medio_pago" required>
+          <option value="">Selecciona un medio de pago</option>
+          {% for valor, etiqueta in op.form.medios_pago %}<option value="{{ valor }}">{{ etiqueta }}</option>{% endfor %}
+        </select>
+      </label>
+      <div class="tabla-ancha"><table>
+        <caption class="solo-lector">Líneas de tu OC</caption>
+        <thead><tr><th>Producto</th><th class="der">Cantidad</th><th class="der">Precio unit. (sin IGV)</th></tr></thead>
+        <tbody>
+        {% for l in op.form.lineas %}
+          <tr><td>{{ l.descripcion }}</td>
+            <td class="der"><input type="text" inputmode="numeric" name="cant_{{ l.i }}" value="{{ l.cantidad }}" aria-label="Cantidad de {{ l.descripcion }}" size="6"></td>
+            <td class="der"><input type="text" inputmode="decimal" name="precio_{{ l.i }}" value="{{ l.precio }}" aria-label="Precio unitario de {{ l.descripcion }}" size="8"></td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      {% if confirmar_entrega_oc %}
+      {% set entrega_cliente = true %}
+      {% include "_entrega_oc.html" %}
+      {% endif %}
+      <div class="acciones">
+        <button type="submit" name="accion" value="oc_enviar" class="primario">Enviar mi OC</button>
+        {% if op.form.solicitar_credito_30 %}<button type="submit" name="accion" value="credito_30" formnovalidate class="secundario">Solicitar crédito a 30 días</button>{% endif %}
+      </div>
+    </form>
+    {% endif %}
+
+    {% if op.botones %}
+    <details class="chat-plegable chat-opciones">
+      <summary>Opciones rápidas · {{ op.botones|length }}</summary>
+      <form method="post" action="{{ url_for(chat_endpoint) }}" data-typing="true">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="botones">
+          {% for accion, etiqueta in op.botones %}<button type="submit" name="accion" value="{{ accion }}" class="chip">{{ etiqueta }}</button>{% endfor %}
+        </div>
+      </form>
+    </details>
+    {% endif %}
+    {% if not visitante and op.estado == 'COT_ACCIONES' and op.cotizacion_id %}
+    <p><a class="secundario enlace-boton" href="{{ url_for('cliente_cotizacion', cot_id=op.cotizacion_id) }}#modificar">Modificar productos o cantidades de esta cotización</a></p>
+    {% endif %}
+
+    {% if op.texto %}
+    <form method="post" action="{{ url_for(chat_endpoint) }}" class="entrada" autocomplete="off" data-typing="true">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="solo-lector" for="texto-chat">Escribe tu mensaje</label>
+      <input id="texto-chat" type="text" name="texto" maxlength="{{ limite }}" placeholder="{{ op.texto }}" aria-label="Escribe tu mensaje">
+      <button type="submit" class="primario">Enviar</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% if not visitante %}
+<section class="tarjeta" id="chat-cliente-asesor" aria-label="Conversación directa con el equipo asesor">
+  <h2>Hablar con un asesor SEGCAL</h2>
+  <p>Este canal conecta tu cuenta con el equipo comercial. Puedes consultar una atención o responder a un asesor; estos mensajes no pasan por el chatbot ni por OpenAI.</p>
+  <div class="mensajes" role="log" aria-live="polite">
+    {% for m in mensajes_cliente_asesor %}
+    <div class="burbuja {{ m.autor_rol }}"><span class="autor">{{ 'Tú' if m.autor_rol == 'cliente' else 'Asesor SEGCAL' }}</span><p>{{ m.texto }}</p><small>{{ m.fecha | fecha }}</small></div>
+    {% else %}<p>Aún no hay mensajes. Escribe aquí para iniciar una conversación con el equipo comercial.</p>{% endfor %}
+  </div>
+  <form method="post" action="{{ url_for('cliente_chat_asesor_enviar') }}" class="entrada" data-typing="true">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="mensaje-asesor">Tu mensaje al asesor</label>
+    <textarea id="mensaje-asesor" name="texto" maxlength="1000" rows="3" required placeholder="Escribe tu consulta para el equipo comercial"></textarea>
+    <button class="primario" type="submit">Enviar mensaje</button>
+  </form>
+</section>
+{% else %}
+<section class="tarjeta" id="chat-cliente-asesor">
+  <h2>Hablar con un asesor SEGCAL</h2>
+  {% if perfiles_demo %}
+  <p>Elige un perfil de cliente para conversar directamente con el equipo comercial.</p>
+  <p><a class="secundario enlace-boton" href="#perfil-demo">Elegir perfil</a></p>
+  {% else %}
+  <p>Inicia sesión o crea una cuenta para conversar directamente con el equipo comercial. Como visitante, puedes seguir usando este asistente para cotizar.</p>
+  <p><a class="secundario enlace-boton" href="{{ url_for('login') }}">Iniciar sesión</a> <a class="secundario enlace-boton" href="{{ url_for('registro') }}">Crear cuenta</a></p>
+  {% endif %}
+</section>
+{% endif %}
+{% if archivos_pdf %}
+<section class="tarjeta" id="documentos-pdf">
+  <h2>Documentos adjuntos a esta atención</h2>
+  <ul class="lista">{% for archivo in archivos_pdf %}
+    <li><a href="{{ url_for('descargar_archivo_pdf', archivo_id=archivo.id) }}">{{ archivo.nombre_original }}</a>
+      · {{ 'OT del cliente' if archivo.tipo == 'OT_CLIENTE' else 'Cotización de referencia' }} · {{ archivo.creado | fecha }}
+      {% if archivo.resumen.referencias %}<small> · {{ archivo.resumen.referencias | join(', ') }}</small>{% endif %}</li>
+  {% endfor %}</ul>
+</section>
+{% endif %}
+<div class="chat-extras">
+  <a href="{{ url_for('catalogo_publico') if visitante else url_for('cliente_catalogo') }}">Ver catálogo</a>
+  <a href="{{ url_for('cotizar_manual') }}">Armar cotización por mi cuenta</a>
+  <form method="post" action="{{ url_for('asistente_reiniciar') if visitante else url_for('cliente_chat_reiniciar') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="enlace-oscuro">Reiniciar conversación</button>
+  </form>
+</div>
+{% endblock %}

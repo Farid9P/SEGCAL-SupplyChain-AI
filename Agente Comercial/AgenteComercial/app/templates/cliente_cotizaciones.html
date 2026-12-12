@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block titulo %}Mis cotizaciones{% endblock %}
+{% block contenido %}
+<h1>Mis cotizaciones</h1>
+<form method="get" class="filtros">
+  <label>Buscar por código <input type="search" name="q" value="{{ q }}" maxlength="60" placeholder="COT-0001 o COT-0001-v2"></label>
+  <label>Estado <select name="estado"><option value="">Todos</option>{% for x in estados %}<option value="{{ x }}" {% if x == estado %}selected{% endif %}>{{ x | estado }}</option>{% endfor %}</select></label>
+  <label><input type="checkbox" name="versiones" value="ultima" {% if solo_ultima %}checked{% endif %}> Mostrar solo la última versión</label>
+  <button class="primario" type="submit">Filtrar</button>
+</form>
+{% if cotizaciones %}
+<div class="tabla-ancha">
+<table>
+  <caption class="solo-lector">Cotizaciones de tu empresa</caption>
+  <thead><tr><th>Código</th><th>Estado</th><th>Creada</th><th>Vigencia</th><th>Entrega estimada</th><th class="der">Total (sin IGV)</th><th>Pedido / OC del cliente</th><th></th></tr></thead>
+  <tbody>
+  {% for c in cotizaciones %}
+    <tr>
+      <td><strong>{{ c.codigo }}</strong></td>
+      <td><span class="etiqueta {{ c.estado | lower }}">{{ c.estado | estado }}</span></td>
+      <td>{{ c.creado | fecha }}</td>
+      <td>{% if c.estado == 'VIGENTE' %}hasta {{ c.vigente_hasta | fecha }}<br><small>{{ c.vigente_hasta | dias_restantes }}</small>{% else %}—{% endif %}</td>
+      <td>{% if c.estimacion_entrega %}{{ c.estimacion_entrega.fecha_desde | fecha }}{% if c.estimacion_entrega.fecha_hasta != c.estimacion_entrega.fecha_desde %} al {{ c.estimacion_entrega.fecha_hasta | fecha }}{% endif %}<br><small>Orientativa, no garantizada.</small>{% else %}Por confirmar{% endif %}</td>
+      <td class="der">{{ c.total | soles }}</td>
+      <td>{% if c.pedido %}<a href="{{ url_for('cliente_pedido', ped_id=c.pedido.pedido_id) }}">{{ c.pedido.codigo }}</a><br><small>OC {{ c.pedido.oc_ref }}</small>{% else %}—{% endif %}</td>
+      <td><a href="{{ url_for('cliente_cotizacion', cot_id=c.cotizacion_id) }}">Ver detalle</a><br><a href="{{ url_for('descargar_cotizacion_pdf', cot_id=c.cotizacion_id) }}">PDF</a>
+        {% if c.pedido %}<br><a href="{{ url_for('descargar_pedido_pdf', ped_id=c.pedido.pedido_id) }}">Pedido PDF</a><br><a href="{{ url_for('descargar_ot_segcal_pdf', ped_id=c.pedido.pedido_id) }}">OT SEGCAL</a>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<section class="tarjeta"><p>{% if hay_cotizaciones %}No hay cotizaciones que coincidan con los filtros. <a href="{{ url_for('cliente_cotizaciones') }}">Quitar filtros</a>.{% else %}Aún no tienes cotizaciones. Revisa el <a href="{{ url_for('cliente_catalogo') }}">catálogo</a> o conversa con el asistente para preparar una.{% endif %}</p></section>
+{% endif %}
+<p class="nota">Una cotización vale 7 días. No reserva stock: el stock se separa cuando envías tu orden de compra y SEGCAL acepta el pedido.</p>
+{% endblock %}

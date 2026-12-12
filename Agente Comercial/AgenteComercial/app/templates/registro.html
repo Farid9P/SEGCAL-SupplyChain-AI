@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block titulo %}Registro de cliente{% endblock %}
+{% block contenido %}
+<section class="tarjeta">
+  <h1>Crear cuenta de cliente</h1>
+  <p class="nota">Usa datos ficticios en esta demostración. Tu cuenta solo podrá ver tus propias cotizaciones y pedidos.</p>
+  <form method="post" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="rejilla">
+      {% macro campo(nombre, etiqueta, tipo="text", auto="off") %}
+      <label>{{ etiqueta }}
+        <input type="{{ tipo }}" name="{{ nombre }}" {% if tipo != "password" %}value="{{ v.get(nombre, '') }}"{% endif %} autocomplete="{{ auto }}" required>
+        {% if errores.get(nombre) %}<span class="error">{{ errores[nombre] }}</span>{% endif %}
+      </label>
+      {% endmacro %}
+      {{ campo("empresa", "Nombre de la empresa", auto="organization") }}
+      {{ campo("ruc", "RUC (11 dígitos)") }}
+      {{ campo("direccion", "Dirección", auto="street-address") }}
+      {{ campo("telefono", "Teléfono", "tel", "tel") }}
+      {{ campo("representante", "Representante", auto="name") }}
+      {{ campo("email", "Correo", "email", "email") }}
+      {{ campo("password", "Contraseña (mínimo 8 caracteres)", "password", "new-password") }}
+      {{ campo("password2", "Repite la contraseña", "password", "new-password") }}
+    </div>
+    <button class="primario" type="submit">Crear cuenta</button>
+  </form>
+  <p class="nota">¿Ya tienes cuenta? <a href="{{ url_for('login', cuenta=1) if perfiles_demo else url_for('login') }}">Ingresar</a></p>
+</section>
+{% endblock %}

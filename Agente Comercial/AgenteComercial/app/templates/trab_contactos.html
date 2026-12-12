@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Contactos{% endblock %}
+{% block contenido %}
+<h1>Contactos</h1>
+<form method="get" class="filtros">
+  <label>Buscar <input type="search" name="q" value="{{ q }}" maxlength="60" placeholder="empresa, RUC, representante o correo"></label>
+  <label>Mostrar <select name="estado"><option value="ACTIVOS" {% if estado == 'ACTIVOS' %}selected{% endif %}>Activos</option><option value="ARCHIVADOS" {% if estado == 'ARCHIVADOS' %}selected{% endif %}>Archivados</option><option value="TODOS" {% if estado == 'TODOS' %}selected{% endif %}>Todos</option></select></label>
+  <button class="primario" type="submit">Buscar</button>
+  {% if q or estado != 'ACTIVOS' %}<a href="{{ url_for('trab_contactos') }}">Limpiar</a>{% endif %}
+</form>
+{% if filas %}
+<div class="tabla-ancha"><table>
+  <caption class="solo-lector">Clientes registrados</caption>
+  <thead><tr><th>Empresa</th><th>RUC</th><th>Dirección</th><th>Teléfono</th><th>Representante</th><th class="der">Cotiz.</th><th class="der">Pedidos</th><th class="der">Escal. abiertos</th><th>Estado</th><th></th></tr></thead>
+  <tbody>
+  {% for c in filas %}
+    <tr><td><strong>{{ c.empresa }}</strong>{% if c.es_visitante %} <span class="etiqueta alternativa_pendiente">visitante</span>{% elif c.sintetico %} <span class="etiqueta supersedida">demo</span>{% endif %}<br><small>{{ c.email }}</small></td>
+      <td>{{ c.ruc }}</td><td>{{ c.direccion }}</td><td>{{ c.telefono }}</td><td>{{ c.representante }}</td>
+      <td class="der">{{ c.n_cot }}</td><td class="der">{{ c.n_ped }}</td><td class="der">{{ c.n_esc }}</td>
+      <td>{{ 'Archivado' if c.archivado else 'Activo' }}</td><td><a href="{{ url_for('trab_contacto', cli_id=c.id) }}">Ver</a></td></tr>
+  {% endfor %}
+  </tbody></table></div>
+{% else %}<section class="tarjeta"><p>No se encontraron clientes.</p></section>{% endif %}
+{% endblock %}

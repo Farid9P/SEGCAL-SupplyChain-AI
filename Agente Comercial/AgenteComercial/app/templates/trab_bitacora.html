@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block titulo %}Bitácora{% endblock %}
+{% block contenido %}
+<h1>Bitácora</h1>
+<p class="nota">Registro de todo lo que hacen clientes, asistente y trabajadores. No contiene contraseñas.</p>
+<p><a class="primario" href="{{ url_for('trab_bitacora_descargar') }}">Descargar bitácora completa (CSV)</a></p>
+<form method="get" class="filtros">
+  <label>Acción
+    <select name="accion"><option value="">Todas</option>
+      {% for a in acciones %}<option value="{{ a }}" {% if a == accion %}selected{% endif %}>{{ a }}</option>{% endfor %}
+    </select></label>
+  <label>Buscar <input type="search" name="q" value="{{ q }}" maxlength="60" placeholder="actor, objeto o resultado"></label>
+  <button class="primario" type="submit">Filtrar</button>
+</form>
+{% if b.filas %}
+<div class="tabla-ancha"><table>
+  <caption class="solo-lector">Eventos registrados</caption>
+  <thead><tr><th>Fecha</th><th>Actor</th><th>Acción</th><th>Objeto</th><th>Resultado</th><th>Detalle</th></tr></thead>
+  <tbody>{% for f in b.filas %}<tr><td>{{ f.fecha | fecha }}</td><td>{{ f.actor }}</td><td><code>{{ f.accion }}</code></td><td>{{ f.objeto }}</td><td>{{ f.resultado }}</td><td><small>{{ f.detalle | truncate(140) }}</small></td></tr>{% endfor %}</tbody>
+</table></div>
+<p class="nota">{{ b.total }} evento(s) · página {{ b.pagina }} de {{ b.paginas }}
+  {% if b.pagina > 1 %}· <a href="{{ url_for('trab_bitacora', q=q, accion=accion, pagina=b.pagina - 1) }}">Anterior</a>{% endif %}
+  {% if b.pagina < b.paginas %}· <a href="{{ url_for('trab_bitacora', q=q, accion=accion, pagina=b.pagina + 1) }}">Siguiente</a>{% endif %}</p>
+{% else %}<section class="tarjeta"><p>No hay eventos con ese filtro.</p></section>{% endif %}
+{% endblock %}

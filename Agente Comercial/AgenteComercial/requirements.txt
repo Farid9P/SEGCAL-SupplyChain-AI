@@ -1,0 +1,4 @@
+# OpenAI sigue siendo opcional; PDFs comerciales se leen y generan localmente.
+flask>=3.0
+pypdf>=5.0
+reportlab>=4.0

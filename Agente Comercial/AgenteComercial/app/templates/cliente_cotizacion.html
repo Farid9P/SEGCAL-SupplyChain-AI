@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block titulo %}Cotización {{ c.codigo }}{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('cliente_cotizaciones') }}">← Mis cotizaciones</a></p>
+<h1>Cotización {{ c.codigo }} <span class="etiqueta {{ c.estado | lower }}">{{ c.estado | estado }}</span></h1>
+<p class="acciones"><a class="primario enlace-boton" href="{{ url_for('descargar_cotizacion_pdf', cot_id=c.cotizacion_id) }}">Descargar cotización PDF</a>
+  {% if pedido_id %}<a class="secundario enlace-boton" href="{{ url_for('descargar_pedido_pdf', ped_id=pedido_id) }}">Descargar pedido PDF</a>
+  <a class="secundario enlace-boton" href="{{ url_for('descargar_ot_segcal_pdf', ped_id=pedido_id) }}">Descargar OT SEGCAL</a>{% endif %}</p>
+
+{% if c.estado == 'SUPERSEDIDA' and nueva %}
+<p class="aviso atencion">Esta versión fue reemplazada. <a href="{{ url_for('cliente_cotizacion', cot_id=nueva.id) }}">Ver la versión vigente ({{ nueva.version }})</a></p>
+{% elif c.estado == 'VENCIDA' %}
+<p class="aviso error">Esta cotización venció el {{ c.vigente_hasta | fecha }}. Para comprar necesitas una cotización nueva a precios vigentes.</p>
+{% elif c.estado == 'CONVERTIDA' and pedido_id %}
+<p class="aviso ok">Esta cotización ya generó un pedido: Pedido SEGCAL <strong>{{ pedido.codigo }}</strong>, relacionado con tu OC <strong>{{ pedido.oc_ref }}</strong>. <a href="{{ url_for('cliente_pedido', ped_id=pedido_id) }}">Ver seguimiento del pedido</a></p>
+{% endif %}
+
+{% if entregas %}
+<section class="tarjeta" id="confirmar-entrega">
+  <h2>Órdenes pendientes de confirmar entrega</h2>
+  {% for pendiente in entregas %}
+  <h3>OC {{ pendiente.oc_ref }}</h3>
+  <form method="post" action="{{ url_for('cliente_confirmar_entrega', cot_id=c.cotizacion_id, entrega_id=pendiente.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="revision" value="{{ pendiente.revision }}">
+    {% set entrega = pendiente.entrega %}
+    {% set entrega_cliente = true %}
+    {% include "_entrega_oc.html" %}
+    <button class="primario" type="submit">Confirmar entrega y generar pedido</button>
+  </form>
+  {% endfor %}
+</section>
+{% endif %}
+
+<div class="tabla-ancha">
+<table>
+  <caption class="solo-lector">Detalle de la cotización</caption>
+  <thead><tr><th>Código</th><th>Producto</th><th>Talla</th><th class="der">Cantidad</th><th class="der">Precio unit.</th><th class="der">Subtotal</th></tr></thead>
+  <tbody>
+  {% for l in c.lineas %}
+    <tr><td><code>{{ l.sku }}</code></td><td>{{ l.descripcion }}</td><td>{{ l.talla }}</td><td class="der">{{ l.cantidad }}</td>
+        <td class="der">{{ l.precio_unitario | soles }}</td><td class="der">{{ l.subtotal | soles }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% if c.estado == 'VIGENTE' and not pedido_id %}
+<section class="tarjeta" id="modificar">
+  <h2>Modificar esta cotización</h2>
+  <p>Actualiza cantidades, cambia o quita productos y agrega líneas. Guardar crea una nueva versión; la versión anterior queda en el historial.</p>
+  <form method="post" action="{{ url_for('cliente_editar_cotizacion', cot_id=c.cotizacion_id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="tabla-ancha"><table><thead><tr><th>Producto</th><th>Cantidad</th></tr></thead><tbody>
+    {% for l in c.lineas %}<tr><td><label class="solo-lector" for="edit-sku-{{ loop.index }}">Producto {{ loop.index }}</label><select id="edit-sku-{{ loop.index }}" name="sku"><option value="">Quitar línea</option>{% for p in productos %}<option value="{{ p.sku }}" {% if p.sku == l.sku %}selected{% endif %}>{{ p.descripcion }} · {{ p.talla }} · {{ p.sku }}</option>{% endfor %}</select></td><td><input type="number" name="cantidad" min="1" max="500" value="{{ l.cantidad }}" aria-label="Cantidad {{ l.descripcion }}"></td></tr>{% endfor %}
+    {% for n in range(8 - c.lineas|length) %}<tr><td><label class="solo-lector" for="edit-extra-{{ n }}">Agregar producto {{ n + 1 }}</label><select id="edit-extra-{{ n }}" name="sku"><option value="">Agregar otro producto…</option>{% for p in productos %}<option value="{{ p.sku }}">{{ p.descripcion }} · {{ p.talla }} · {{ p.sku }}</option>{% endfor %}</select></td><td><input type="number" name="cantidad" min="1" max="500" placeholder="Cantidad" aria-label="Cantidad nuevo producto"></td></tr>{% endfor %}
+    </tbody></table></div>
+    <button class="primario" type="submit">Guardar nueva versión</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="tarjeta totales">
+  <dl class="datos">
+    <dt>Subtotal</dt><dd>{{ c.subtotal | soles }}</dd>
+    {% if c.descuento_pct %}<dt>Descuento aprobado</dt><dd>{{ c.descuento_pct }} %</dd>{% endif %}
+    <dt><strong>Total</strong></dt><dd><strong>{{ c.total | soles }}</strong> <small>(sin IGV)</small></dd>
+    <dt>Condición de pago</dt><dd>{% if c.condicion_pago == 'credito' %}Crédito a {{ c.dias_credito }} días (aprobado por SEGCAL){% else %}Contado{% endif %}</dd>
+    <dt>Creada</dt><dd>{{ c.creado | fecha }}</dd>
+    <dt>Vigente hasta</dt><dd>{{ c.vigente_hasta | fecha }}{% if c.estado == 'VIGENTE' %} · {{ c.vigente_hasta | dias_restantes }}{% endif %}</dd>
+  </dl>
+  <p class="nota">Los precios no incluyen IGV y la cotización no reserva stock.</p>
+  {% if c.estimacion_entrega %}<h2>Ventana estimada de entrega</h2><p><strong>{{ c.estimacion_entrega.fecha_desde | fecha }}{% if c.estimacion_entrega.fecha_hasta != c.estimacion_entrega.fecha_desde %} al {{ c.estimacion_entrega.fecha_hasta | fecha }}{% endif %}</strong></p><p class="nota">Esta ventana es orientativa, puede cambiar y no constituye una fecha garantizada.</p>{% else %}<p class="nota">SEGCAL aún no registra una estimación de entrega para esta cotización.</p>{% endif %}
+</section>
+
+{% if versiones | length > 1 %}
+<section class="tarjeta">
+  <h2>Versiones de {{ c.numero }}</h2>
+  <ul class="lista">
+    {% for v in versiones %}
+    <li>Versión {{ v.version }} · <span class="etiqueta {{ v.estado | lower }}">{{ v.estado | estado }}</span> · {{ v.total | soles }}
+      · {% if v.id != c.cotizacion_id %}<a href="{{ url_for('cliente_cotizacion', cot_id=v.id) }}">ver</a>{% else %}(la que estás viendo){% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block titulo %}Mi cuenta{% endblock %}
+{% block contenido %}
+<h1>Hola, {{ empresa.representante }}</h1>
+
+{% for p in por_responder %}
+<p class="aviso atencion" role="alert">
+  <strong>Tienes una propuesta por responder:</strong> el pedido {{ p.codigo }} no tiene stock completo y SEGCAL te propone una entrega parcial.
+  <a href="{{ url_for('cliente_pedido', ped_id=p.pedido_id) }}">Ver y responder</a>
+</p>
+{% endfor %}
+
+<section class="resumen">
+  <div class="cifra"><strong>{{ n_vigentes }}</strong><span>cotizaciones vigentes</span></div>
+  <div class="cifra"><strong>{{ n_cot }}</strong><span>cotizaciones en total</span></div>
+  <div class="cifra"><strong>{{ n_ped }}</strong><span>pedidos</span></div>
+</section>
+
+<section class="tarjeta">
+  <h2>{{ empresa.empresa }}</h2>
+  <dl class="datos">
+    <dt>RUC</dt><dd>{{ empresa.ruc }}</dd>
+    <dt>Dirección</dt><dd>{{ empresa.direccion }}</dd>
+    <dt>Teléfono</dt><dd>{{ empresa.telefono }}</dd>
+  </dl>
+</section>
+<p><a class="primario enlace-boton" href="{{ url_for('cliente_chat') }}">Hablar con el asistente de cotización</a></p>
+{% endblock %}

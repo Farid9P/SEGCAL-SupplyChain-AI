@@ -1,0 +1,27 @@
+sku,descripcion,categoria,talla,unidad,costo
+GNL18-T8,Guante de nitrilo 18" largo verde,Guantes,T8,par,17.00
+GNL18-T9,Guante de nitrilo 18" largo verde,Guantes,T9,par,17.00
+GNL26-T8,Guante de nitrilo 26" para lavavajilla,Guantes,T8,par,51.00
+GNL26-T9,Guante de nitrilo 26" para lavavajilla,Guantes,T9,par,51.00
+GNC13-T8,Guante de nitrilo corto 13" para limpieza,Guantes,T8,par,9.00
+GNC13-T9,Guante de nitrilo corto 13" para limpieza,Guantes,T9,par,9.00
+GCUT4-T8,Guante de protección anticorte nivel 4,Guantes,T8,par,13.00
+GCUT4-T9,Guante de protección anticorte nivel 4,Guantes,T9,par,13.00
+GKEV-M,Guante Kevlar,Guantes,M,par,34.00
+GKEV-L,Guante Kevlar,Guantes,L,par,34.00
+GMALLA-L,Guante de malla de acero inoxidable 5 dedos,Guantes,L,par,174.00
+MANGA-DRILL,Mangas de tela drill,Mangas y mandiles,Única,par,7.40
+MANDIL-TPU-B,Mandil de TPU blanco,Mangas y mandiles,Única,unidad,14.80
+MANDIL-TPU-N,Mandil de TPU naranja,Mangas y mandiles,Única,unidad,14.80
+MANDIL-PVC,Mandil de PVC 60x90,Mangas y mandiles,Única,unidad,18.20
+CASCO-B,Casco de seguridad blanco,Cabeza y rostro,Única,unidad,24.80
+CASCO-A,Casco de seguridad azul,Cabeza y rostro,Única,unidad,24.80
+LENTE-CLARO,Lentes claros de seguridad con cordón,Cabeza y rostro,Única,unidad,2.60
+LENTE-SALP,Lentes protectores de salpicaduras,Cabeza y rostro,Única,unidad,15.70
+RESP-2V,Respirador para ácidos o vapores de dos vías,Cabeza y rostro,Única,unidad,52.00
+TAPON-NYL,Tapones de oído con cordón de nylon,Cabeza y rostro,Única,unidad,0.90
+BOTA-PVC-39,Bota de PVC blanca antideslizante,Calzado,T39,par,38.00
+BOTA-PVC-40,Bota de PVC blanca antideslizante,Calzado,T40,par,38.00
+BOTA-PVC-41,Bota de PVC blanca antideslizante,Calzado,T41,par,38.00
+OVEROL-DESC,Overol descartable,Ropa,L,unidad,6.50
+CHALECO-L,Chaleco naranja con cintas reflectivas,Ropa,L,unidad,30.40

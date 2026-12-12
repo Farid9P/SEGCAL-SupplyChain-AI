@@ -1,0 +1,18 @@
+<a class="salto" href="#contenido">Saltar al contenido</a>
+<header class="barra">
+  <a class="marca" href="{{ url_for('inicio') }}">
+    <span class="marca-logo"><img src="{{ url_for('static', filename='logo-segcal.jpg') }}" alt="SEGCAL"></span>
+    <span><strong>Agente de Finanzas</strong><small>Facturación, saldos y tesorería</small></span>
+  </a>
+  {% if request.endpoint == 'inicio' %}
+  <form method="post" action="{{ url_for('sincronizar') }}">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <button>Sincronizar despachos</button>
+  </form>
+  {% endif %}
+</header>
+<nav class="menu" aria-label="Finanzas">
+  <a href="{{ url_for('inicio') }}"{% if request.endpoint == 'inicio' %} aria-current="page"{% endif %}>Facturación</a>
+  <a href="{{ url_for('conciliacion', _anchor='auxiliares') }}">Cuentas por cobrar y pagar</a>
+  <a href="{{ url_for('conciliacion') }}"{% if request.endpoint == 'conciliacion' %} aria-current="page"{% endif %}>Conciliación bancaria</a>
+</nav>

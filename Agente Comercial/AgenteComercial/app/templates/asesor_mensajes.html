@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Mensajes de clientes{% endblock %}
+{% block contenido %}
+<p class="migas"><a href="{{ url_for('asesor_copiloto') if flujo_asesor_activo else url_for('raiz') }}">← Volver</a></p>
+<h1>Mensajes de clientes</h1>
+{% if desactivado %}
+<section class="tarjeta"><p>La mensajería web está desactivada porque el flujo con clientes no está habilitado.</p></section>
+{% else %}
+<form method="get" class="filtros" action="{{ url_for('asesor_mensajes') }}">
+  <label>Buscar cliente <input type="search" name="q" value="{{ q }}" maxlength="60" placeholder="Empresa, representante o correo"></label>
+  <button class="secundario" type="submit">Buscar</button>
+</form>
+<section class="tarjeta">
+  {% if hilos %}<div class="tabla-ancha"><table>
+    <thead><tr><th>Cliente</th><th>Representante</th><th>Último mensaje</th><th>Mensajes pendientes</th><th></th></tr></thead>
+    <tbody>{% for h in hilos %}<tr>
+      <td>{{ h.empresa }}<br><small>{{ h.email }}</small></td><td>{{ h.representante }}</td>
+      <td>{{ h.ultima | fecha }}</td><td>{% if h.sin_leer %}<span class="contador">{{ h.sin_leer }}</span>{% else %}Al día{% endif %}</td>
+      <td><a class="secundario enlace-boton" href="{{ url_for('asesor_mensaje_hilo', cliente_id=h.cliente_id) }}">Abrir conversación</a></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>{% else %}<p>No hay conversaciones para mostrar.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

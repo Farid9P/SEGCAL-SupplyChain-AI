@@ -1,0 +1,19 @@
+services:
+  comercial:
+    environment:
+      PC4_DETRAS_DE_PROXY: "1"
+  finanzas:
+    environment:
+      PC4_DETRAS_DE_PROXY: "1"
+  panel:
+    environment:
+      OPENAI_API_KEY: ""
+  acceso:
+    image: caddy:2-alpine
+    volumes:
+      - ./Caddyfile.compartir:/etc/caddy/Caddyfile:ro
+    ports:
+      - "127.0.0.1:15020:8080"
+    depends_on:
+      panel:
+        condition: service_healthy

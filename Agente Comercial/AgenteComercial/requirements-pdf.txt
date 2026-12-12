@@ -1,0 +1,3 @@
+# Compatibilidad para instalaciones que usaban este archivo separado.
+# La lectura y generación de PDF ahora forman parte del flujo normal.
+-r requirements.txt

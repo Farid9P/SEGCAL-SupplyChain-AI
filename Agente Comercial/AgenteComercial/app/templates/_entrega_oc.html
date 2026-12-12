@@ -1,0 +1,17 @@
+<fieldset>
+  <legend>{{ 'Confirma los datos de entrega' if entrega_cliente else 'Datos propuestos para la entrega' if confirmar_entrega_oc else 'Datos acordados para la entrega' }}</legend>
+  {% set datos = entrega | default({}) %}
+  <div class="rejilla">
+    <label>Persona o área que recibe <input name="entrega_receptor" maxlength="120" value="{{ datos.receptor or '' }}"{% if entrega_cliente %} required{% endif %}></label>
+    <label>Dirección de entrega <input name="entrega_direccion" maxlength="250" value="{{ datos.direccion or '' }}"{% if entrega_cliente %} required{% endif %}></label>
+    <label>Fecha de entrega <input name="entrega_fecha" type="date" value="{{ datos.fecha or '' }}"{% if entrega_cliente %} required{% endif %}></label>
+    <label>Horario de recepción <input name="entrega_ventana" maxlength="120" value="{{ datos.ventana or '' }}" placeholder="Ej. 09:00 a 12:00"{% if entrega_cliente %} required{% endif %}></label>
+  </div>
+  {% if entrega_cliente %}
+  <label class="confirmacion-entrega"><input type="checkbox" name="confirmar_entrega" value="si" required> Confirmo estos datos para recibir mi pedido.</label>
+  {% elif confirmar_entrega_oc %}
+  <p class="nota">Puedes dejar campos en blanco. El cliente completará y confirmará los cuatro datos antes de que se genere el pedido.</p>
+  {% else %}
+  <p class="nota">Deja en blanco lo que aún falte confirmar con el cliente.</p>
+  {% endif %}
+</fieldset>

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block titulo %}Ingresar{% endblock %}
+{% block contenido %}
+<section class="tarjeta angosta">
+  {% if mostrar_perfiles %}
+  <h1>Elige un perfil de prueba</h1>
+  <p>Usa el menú de la cabecera para entrar al módulo que quieres probar.</p>
+  {% else %}
+  <h1>Ingresar</h1>
+  <form method="post" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Correo <input type="email" name="email" value="{{ email }}" autocomplete="username" required autofocus></label>
+    <label>Contraseña <input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="primario" type="submit">Ingresar</button>
+  </form>
+  {% if flujo_clientes_activo %}<p class="nota">¿Eres cliente y no tienes cuenta? <a href="{{ url_for('registro') }}">Regístrate</a></p>{% endif %}
+  <p class="nota">Las cuentas del personal de SEGCAL las crea el administrador del sistema.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block titulo %}Catálogo · Copiloto{% endblock %}
+{% block contenido %}
+<h1>Catálogo de productos</h1>
+<p class="nota">Catálogo interno de atención. Aquí el asesor puede consultar las cantidades disponibles que informa Logística; el cliente no ve estos saldos.</p>
+<section class="tarjeta">
+  {% if logistica_conectada %}<p>Disponibilidad consultada a Logística. Los resultados se guardan en caché por {{ logistica_cache_segundos }} segundos.</p>
+  {% else %}<p class="aviso atencion">Logística no está conectada. La disponibilidad externa no está disponible.</p>{% endif %}
+  <a class="secundario enlace-boton" href="{{ url_for('asesor_catalogo', q=q or None, categoria=categoria or None, talla=talla or None, unidad=unidad or None, actualizar_stock=1) }}">Actualizar disponibilidad de todo el catálogo</a>
+</section>
+<p><a class="secundario enlace-boton" href="#solicitudes-reposicion">Solicitar reposición</a></p>
+<form method="get" class="filtros">
+  <label>Buscar <input type="search" name="q" value="{{ q }}" maxlength="60" placeholder="producto, código o categoría"></label>
+  <label>Categoría <select name="categoria"><option value="">Todas</option>{% for x in categorias %}<option value="{{ x }}" {% if x == categoria %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></label>
+  <label>Talla/variante <select name="talla"><option value="">Todas</option>{% for x in tallas %}<option value="{{ x }}" {% if x == talla %}selected{% endif %}>{{ x or 'Única' }}</option>{% endfor %}</select></label>
+  <label>Unidad <select name="unidad"><option value="">Todas</option>{% for x in unidades %}<option value="{{ x }}" {% if x == unidad %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></label>
+  <button class="primario" type="submit">Filtrar</button>
+  {% if q or categoria or talla or unidad %}<a href="{{ url_for('asesor_catalogo') }}">Limpiar</a>{% endif %}
+</form>
+{% if filas %}<div class="tabla-ancha"><table><caption class="solo-lector">Catálogo de productos para el asesor</caption>
+  <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Variante</th><th>Unidad</th><th>Disponible en Logística</th></tr></thead>
+  <tbody>{% for p in filas %}<tr><td><code>{{ p.sku }}</code></td><td>{{ p.descripcion }}</td><td>{{ p.categoria }}</td><td>{{ p.talla or 'Única' }}</td><td>{{ p.unidad }}</td><td>
+    {% if p.stock_logistica.estado == 'DISPONIBLE' %}<strong>{{ p.stock_logistica.disponible }}</strong> unidades
+    {% elif p.stock_logistica.estado == 'AGOTADO' %}<span class="etiqueta agotado">Agotado</span>
+    {% elif p.stock_logistica.fuente == 'SIN_MAPEO' %}<span class="nota">Sin equivalencia</span>
+    {% else %}<span class="nota">No disponible</span>{% endif %}
+    {% if p.stock_logistica.cache %}<small> · caché</small>{% endif %}
+  </td></tr>{% endfor %}</tbody>
+</table></div>{% else %}<section class="tarjeta"><p>No se encontraron productos con esos filtros.</p></section>{% endif %}
+
+<section class="tarjeta" id="solicitudes-reposicion">
+  <h2>Solicitar reposición</h2>
+  <p>Envía a Gerencia una solicitud con el producto, la cantidad requerida y el motivo. La solicitud queda registrada para revisión; no modifica el stock ni se envía automáticamente al agente de Logística.</p>
+  <form method="post" action="{{ url_for('asesor_solicitar_reposicion') }}" class="filtros">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Producto <select name="sku" required><option value="">Selecciona un producto</option>
+      {% for p in productos_reposicion %}<option value="{{ p.sku }}">{{ p.descripcion }}{% if p.talla %} · {{ p.talla }}{% endif %} · {{ p.sku }}</option>{% endfor %}
+    </select></label>
+    <label>Cantidad solicitada <input type="number" name="cantidad" min="1" step="1" required></label>
+    <label>Motivo <input type="text" name="motivo" maxlength="300" placeholder="Por ejemplo: pedido pendiente o reposición preventiva"></label>
+    <button class="primario" type="submit">Enviar solicitud a Gerencia</button>
+  </form>
+  <p class="nota">Gerencia recibirá un aviso interno y podrá revisar la solicitud en Stock. Esta solicitud no modifica el inventario; el agente de Logística todavía no está conectado para tramitarla automáticamente.</p>
+  <h3>Mis solicitudes</h3>
+  {% if mis_reposiciones %}<div class="tabla-ancha"><table>
+    <thead><tr><th>Solicitud</th><th>Producto</th><th>Cantidad</th><th>Motivo</th><th>Estado</th><th>Fecha</th></tr></thead>
+    <tbody>{% for s in mis_reposiciones %}<tr><td><strong>{{ s.codigo }}</strong></td><td>{{ s.descripcion }}{% if s.talla %} · {{ s.talla }}{% endif %} · <code>{{ s.sku }}</code></td><td>{{ s.cantidad }}</td><td>{{ s.motivo or '—' }}</td><td>{{ s.estado | lower | replace('_',' ') }}</td><td>{{ s.creada | fecha }}</td></tr>{% endfor %}</tbody>
+  </table></div>{% else %}<p>Aún no has solicitado reposiciones.</p>{% endif %}
+</section>
+{% endblock %}
