@@ -13,7 +13,8 @@ ESTADO = re.compile(r"\b(?:estado|seguimiento|estatus|vigent\w*|venci\w*|total|i
                     r"entreg\w*|despach\w*|guia\w*|avance|pendient\w*|activ\w*|resultado|respuesta|bloquead\w*)\b|\bcomo (?:va|quedo|sigue|esta)\b")
 ESCRITURA = re.compile(r"^(?:por favor[,\s]+)?(?:aprueba|apruebe|aprobar|autoriza|autorizar|rechaza|rechazar|"
                        r"registra|registrar|edita|editar|modifica|modificar|cambia|cambiar|valida|validar|"
-                       r"confirma|confirmar|crea|crear)\b")
+                       r"confirma|confirmar|crea|crear|actualiza|actualizar|reprograma|reprogramar|ajusta|ajustar|"
+                       r"mueve|mover|pon|poner|establece|establecer)\b")
 GUIA = re.compile(r"^(?:como (?!va\b|quedo\b|sigue\b|esta\b)|donde|que pasos|que debo|que hago|"
                   r"cual es el procedimiento|puedo (?:registrar|aprobar|rechazar|validar|crear))\b")
 TIPOS = {
@@ -219,6 +220,9 @@ def responder(conn, texto, *, rol, cliente_id=None, cotizacion_id=None, escalami
         return respuesta + ("\nHay más registros. Indica el folio ESC para revisar uno en particular." if len(filas) > 5 else "")
     if tipo in {"cot", "ped"}:
         return _documento(conn, cliente_id, tipo, numero, version, rol)
+    if rol == "cliente" and re.search(r"\bpedido\b", frase):
+        if re.search(r"\b(?:estado|seguimiento|donde|como va)\b", frase):
+            return None
     if pregunta_estado and re.search(r"\bpedido\b|\bcotizacion\b", frase):
         return "Para consultar un documento concreto, indica su folio completo, como PED-0001 o COT-0007-v1."
     return None
