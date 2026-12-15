@@ -15,4 +15,5 @@
   <a href="{{ url_for('inicio') }}"{% if request.endpoint == 'inicio' %} aria-current="page"{% endif %}>Facturación</a>
   <a href="{{ url_for('conciliacion', _anchor='auxiliares') }}">Cuentas por cobrar y pagar</a>
   <a href="{{ url_for('conciliacion') }}"{% if request.endpoint == 'conciliacion' %} aria-current="page"{% endif %}>Conciliación bancaria</a>
+  <a href="{{ url_for('asistente') }}"{% if request.endpoint == 'asistente' %} aria-current="page"{% endif %}>Asistente</a>
 </nav>

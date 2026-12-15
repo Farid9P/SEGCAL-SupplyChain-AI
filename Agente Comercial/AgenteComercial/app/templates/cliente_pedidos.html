@@ -31,7 +31,7 @@
       <td>{% if p.entrega.fecha %}<strong>{{ p.entrega.fecha | fecha }}</strong><br><small>{{ p.entrega.ventana }}</small>{% elif p.estimacion_entrega %}<strong>{{ p.estimacion_entrega.fecha_desde | fecha }}{% if p.estimacion_entrega.fecha_hasta != p.estimacion_entrega.fecha_desde %} al {{ p.estimacion_entrega.fecha_hasta | fecha }}{% endif %}</strong><br><small>Estimación orientativa, no garantizada.</small>{% else %}Por confirmar{% endif %}</td>
       <td>{{ p.actualizado | fecha }}</td>
       <td><a href="{{ url_for('cliente_pedido', ped_id=p.pedido_id) }}">{% if p.estado == 'ALTERNATIVA_PROPUESTA' %}Responder{% else %}Ver detalle{% endif %}</a><br>
-        <a href="{{ url_for('descargar_pedido_pdf', ped_id=p.pedido_id) }}">Pedido PDF</a><br><a href="{{ url_for('descargar_ot_segcal_pdf', ped_id=p.pedido_id) }}">OT SEGCAL</a></td>
+        <a href="{{ url_for('descargar_pedido_pdf', ped_id=p.pedido_id) }}">Pedido PDF</a><br><a href="{{ url_for('descargar_oc_segcal_pdf', ped_id=p.pedido_id) }}">OC SEGCAL</a></td>
     </tr>
   {% endfor %}
   </tbody>

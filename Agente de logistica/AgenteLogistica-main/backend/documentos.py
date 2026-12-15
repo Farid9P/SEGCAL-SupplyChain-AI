@@ -124,6 +124,12 @@ def _fecha_documento(d, campo):
     return fecha
 
 
+def folio_usado(conn, folio):
+    return conn.execute("""
+        SELECT 1 FROM guias WHERE id_guia=%s UNION ALL SELECT 1 FROM guias_anuladas WHERE id_guia=%s
+    """, (folio, folio)).fetchone() is not None
+
+
 # --------------------------------------------------------------- guardado
 def guardar_oc(conn, d: dict) -> dict:
     _validar_basico(d, ["id_orden", "fecha_entrega"])
@@ -148,7 +154,15 @@ def guardar_guia(conn, d: dict, forzar: bool = False) -> dict:
     _validar_basico(d, ["id_guia", "id_orden", "fecha_traslado"])
     fecha_traslado = _fecha_documento(d, "fecha_traslado")
     # Serializa la revisión del saldo para guías simultáneas de una misma OC.
-    conn.execute("SELECT id_orden FROM pedidos WHERE id_orden=%s FOR UPDATE", (d["id_orden"],))
+    pedido = conn.execute("SELECT id_orden,trazabilidad_comercial FROM pedidos WHERE id_orden=%s FOR UPDATE",
+                          (d["id_orden"],)).fetchone()
+    if pedido:
+        datos.exigir_pedido_para_despacho(pedido)
+    if conn.execute("SELECT 1 FROM guias WHERE id_orden=%s AND NOT despachada", (d["id_orden"],)).fetchone():
+        raise ValueError("El pedido ya tiene una guía pendiente. Confirma su salida o anúlala antes de importar otra.")
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"guia:{d['id_guia']}",))
+    if folio_usado(conn, d["id_guia"]):
+        raise ValueError("No se puede guardar: el folio ya se utilizó.")
     obs = revisar_guia(conn, d)
     fatales = [o for o in obs if o["control"] in ("Guía duplicada", "Orden no encontrada")]
     if fatales:
@@ -171,10 +185,16 @@ def guardar_guia(conn, d: dict, forzar: bool = False) -> dict:
         )
     anotar(conn, "guardar_guia", f"{d['id_guia']} -> {d['id_orden']} · {len(d['items'])} artículos · errores_aceptados={len(errores)}")
 
-    # Evento de salida: pedido_despachado (Logística -> Ventas y Administración)
-    p = next(x for x in datos.cargar_pedidos(conn, config.hoy()) if x["id_orden"] == d["id_orden"])
+    conn.execute("UPDATE pedidos SET por_despachar=FALSE WHERE id_orden=%s", (d["id_orden"],))
+    p = emitir_despachado(conn, d["id_orden"], d["id_guia"], fecha_traslado)
+    return {"mensaje": f"Guía {d['id_guia']} guardada. Pedido {p['id_orden']}: {p['estado']}.", "observaciones": obs}
+
+
+def emitir_despachado(conn, orden, guia, fecha):
+    """Registra los dos destinatarios en la misma transacción que la salida."""
+    p = next(x for x in datos.cargar_pedidos(conn, config.hoy()) if x["id_orden"] == orden)
     contenido = {
-        "id_orden": p["id_orden"], "id_guia": d["id_guia"], "fecha_traslado": str(d["fecha_traslado"]),
+        "id_orden": orden, "id_guia": guia, "fecha_traslado": fecha.isoformat(),
         "completo": p["saldo_total"] <= 0,
         "saldo_pendiente": [{"id_producto": s["id_producto"], "descripcion": s["descripcion"], "saldo": s["saldo"]}
                             for s in p["saldo"] if s["saldo"] > 0],
@@ -185,6 +205,6 @@ def guardar_guia(conn, d: dict, forzar: bool = False) -> dict:
         conn.execute(
             """INSERT INTO eventos (id_evento, tipo, origen, destino, contenido, estado)
                VALUES (%s,'pedido_despachado','logistica',%s,%s::jsonb,'pendiente') ON CONFLICT DO NOTHING""",
-            (f"despacho-{d['id_guia']}-{destino}", destino, json.dumps(contenido)),
+            (f"despacho-{guia}-{destino}", destino, json.dumps(contenido)),
         )
-    return {"mensaje": f"Guía {d['id_guia']} guardada. Pedido {p['id_orden']}: {p['estado']}.", "observaciones": obs}
+    return p

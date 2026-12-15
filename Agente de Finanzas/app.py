@@ -8,6 +8,7 @@ import secrets
 from contextlib import closing
 from datetime import date
 from pathlib import Path
+from unicodedata import normalize
 from urllib.parse import urlencode
 
 from flask import Flask, abort, flash, g, redirect, render_template, request, send_file, session, url_for
@@ -28,6 +29,51 @@ def telefono_whatsapp(valor):
     if re.fullmatch(r"9[0-9]{8}", numero):
         numero = "51" + numero
     return numero if re.fullmatch(r"[1-9][0-9]{9,14}", numero) else ""
+
+
+def _respuesta_finanzas(pregunta, datos, opciones):
+    frase = "".join(c for c in normalize("NFD", pregunta.lower()) if not "\u0300" <= c <= "\u036f")
+    expediente = datos.get("oc")
+    if expediente:
+        ref = expediente["pedido"] or expediente["oc_vinculada"] or expediente["id"]
+        if not expediente["sincronizada"]:
+            return (f"No encontré un despacho sincronizado para {ref}. En Facturación, pulsa «Sincronizar despachos» "
+                    "y busca el pedido o la OC. Si sigue sin aparecer, comprueba que Logística confirmó la salida.")
+        vinculo = f" Está vinculado a la OC {expediente['oc_vinculada']}." if expediente["oc_vinculada"] else ""
+        if "conformidad" in frase and not re.search(r"\b(?:factur\w*|saldo\w*|vencimiento)\b", frase):
+            if expediente["conformidad_registrada"]:
+                return f"La conformidad de {ref} está registrada.{vinculo} Abre el expediente para ver la constancia."
+            return f"La conformidad de {ref} está pendiente.{vinculo} Abre el expediente para revisar la guía y registrar la constancia."
+        if expediente.get("motivos"):
+            return f"{ref} está pendiente de revisión. " + " ".join(expediente["motivos"]) + " Abre el expediente para revisar el detalle."
+        if expediente.get("folio"):
+            total = f"S/ {expediente['total_centavos'] / 100:,.2f}"
+            saldo = f"S/ {expediente['saldo_centavos'] / 100:,.2f}"
+            return (f"{ref} tiene la factura {expediente['folio']}.{vinculo} Importe: {total}. "
+                    f"Saldo pendiente: {saldo}. Vencimiento: {expediente['vencimiento']}. "
+                    "Abre el expediente para ver la factura y su conformidad.")
+        if expediente["conformidad_registrada"]:
+            siguiente = "Abre el expediente y revisa la evaluación del Orquestador para saber si puede facturarse."
+        else:
+            siguiente = "Abre el expediente y revisa la guía antes de registrar la conformidad."
+        return f"{ref} tiene despacho sincronizado y aún no tiene factura registrada.{vinculo} {siguiente}"
+    if re.search(r"\b(?:conciliar|conciliacion|extracto|banco|movimientos?)\b", frase):
+        return f"Hay {datos['movimientos_sin_conciliar']} movimientos sin conciliar. {opciones['banco'][1]}"
+    if re.search(r"\b(?:saldos?|cuentas? por (?:cobrar|pagar)|cxc|cxp)\b", frase):
+        filtro = "CXC" if "cobrar" in frase or "cxc" in frase else "CXP" if "pagar" in frase or "cxp" in frase else ""
+        saldos = [f"{clave}: {valor / 100:,.2f}" for clave, valor in sorted(datos["saldos_centavos"].items())
+                  if not filtro or clave.startswith(filtro + " ")]
+        if saldos:
+            return "Saldos registrados por tipo y moneda: " + " · ".join(saldos) + ". Para el detalle, abre Cuentas por cobrar y pagar."
+        return "No hay saldos registrados con ese criterio. Abre Cuentas por cobrar y pagar para revisar o cargar el auxiliar."
+    if re.search(r"\b(?:factur\w*|conformidad|vencimiento|despach\w*)\b", frase):
+        if re.search(r"\b(?:como|procedimiento|pasos|donde)\b", frase):
+            return opciones["despachos"][1]
+        if re.search(r"\b(?:cuantos?|cuantas?|total|pendientes|registradas)\b", frase):
+            return (f"Hay {datos['facturados']} facturas registradas y {datos['pendientes_de_factura']} "
+                    "despachos pendientes de facturar. Revisa los expedientes en Facturación.")
+        return "Para revisar una factura, conformidad o vencimiento concreto, indica el folio PED, la OC o el número de factura."
+    return ""
 
 
 def crear_app(ruta_db, fuentes, demo=False, mapa=MAPA, lector=None):
@@ -64,11 +110,14 @@ def crear_app(ruta_db, fuentes, demo=False, mapa=MAPA, lector=None):
     def soles(valor):
         return "—" if valor is None else f"S/ {valor / 100:,.2f}"
 
-    @app.get("/")
-    @app.get("/pedidos/<orden>")
-    def inicio(orden=None):
-        expedientes = g.db.execute("""
+    def expedientes_despachados():
+        return g.db.execute("""
             SELECT e.orden, f.folio,
+                   COALESCE(json_extract(f.evidencia, '$.pedido'),
+                       CASE WHEN COUNT(DISTINCT json_extract(e.payload, '$.trazabilidad.pedido_comercial')) = 1
+                            THEN MAX(json_extract(e.payload, '$.trazabilidad.pedido_comercial')) END) AS pedido,
+                   COALESCE(json_extract(f.evidencia, '$.oc_ref'),
+                            MAX(json_extract(e.payload, '$.trazabilidad.oc_ref')), e.orden) AS oc_ref,
                    GROUP_CONCAT(DISTINCT json_extract(e.payload, '$.id_guia')) AS guias,
                    MAX(json_extract(e.payload, '$.fecha_traslado')) AS ultimo_despacho
             FROM eventos AS e
@@ -76,10 +125,28 @@ def crear_app(ruta_db, fuentes, demo=False, mapa=MAPA, lector=None):
             GROUP BY e.orden, f.folio
             ORDER BY ultimo_despacho DESC, e.orden
         """).fetchall()
-        if orden and not any(fila["orden"] == orden for fila in expedientes):
-            abort(404)
+
+    def buscar_expediente(expedientes, referencia):
+        resultados = [e for e in expedientes if referencia in
+                      {str(e[campo] or "").upper() for campo in ("orden", "pedido", "oc_ref", "folio")}]
+        return resultados[0] if len(resultados) == 1 else None
+
+    @app.get("/")
+    @app.get("/pedidos/<orden>")
+    def inicio(orden=None):
+        expedientes = expedientes_despachados()
+        seleccionado = buscar_expediente(expedientes, orden.upper()) if orden else None
+        if orden:
+            if seleccionado is None:
+                abort(404)
+            orden = seleccionado["orden"]
+        q = request.args.get("q", "").strip()[:60]
         facturados = sum(fila["folio"] is not None for fila in expedientes)
-        contexto = {"demo": demo, "expedientes": expedientes, "orden": orden, "facturados": facturados,
+        filtrados = [e for e in expedientes if not q or any(
+            q.casefold() in valor.casefold() for valor in (e["pedido"] or "", e["orden"], e["oc_ref"])
+        )]
+        contexto = {"demo": demo, "expedientes": filtrados, "total_expedientes": len(expedientes),
+                    "orden": orden, "facturados": facturados, "q": q,
                     "por_facturar": len(expedientes) - facturados}
         if orden:
             factura = g.db.execute("SELECT * FROM facturas WHERE orden=?", (orden,)).fetchone()
@@ -94,6 +161,8 @@ def crear_app(ruta_db, fuentes, demo=False, mapa=MAPA, lector=None):
                 if pedido.get("codigo") == resultado.get("pedido"):
                     telefono = telefono_whatsapp(pedido.get("cliente_telefono"))
             contexto.update(doc=doc, conformidad=conformidad, factura=factura, resultado=resultado,
+                            pedido_comercial=(doc["pedido"] or {}).get("codigo") or seleccionado["pedido"],
+                            oc_vinculada=(doc["pedido"] or {}).get("oc_ref") or seleccionado["oc_ref"],
                             saldo_factura=c.saldo_factura(g.db, factura) if factura else None,
                             registros=registros, pendiente=pendiente, telefono=telefono, aceptado=json.loads(
                                 conformidad["cantidades"]) if conformidad else {})
@@ -127,7 +196,9 @@ def crear_app(ruta_db, fuentes, demo=False, mapa=MAPA, lector=None):
         if not telefono:
             flash("Revisa el número. Ingresa un celular peruano de 9 dígitos o el número con código de país.")
             return redirect(url_for("inicio", orden=orden), code=303)
-        mensaje = f"Hola, te comparto la factura de prueba {factura['folio']} de la OC {orden}."
+        evidencia = json.loads(factura["evidencia"])
+        referencia = f"del pedido {evidencia['pedido']}" if evidencia.get("pedido") else f"vinculada a la OC {orden}"
+        mensaje = f"Hola, te comparto la factura de prueba {factura['folio']} {referencia}."
         return redirect(f"https://wa.me/{telefono}?{urlencode({'text': mensaje})}", code=303)
 
     @app.post("/pedidos/<orden>/leer-constancia")
@@ -163,6 +234,78 @@ def crear_app(ruta_db, fuentes, demo=False, mapa=MAPA, lector=None):
         for aviso in avisos:
             flash(aviso)
         return redirect(url_for("inicio"))
+
+    @app.route("/asistente", methods=["GET", "POST"])
+    def asistente():
+        opciones = {
+            "despachos": ("Facturación", "Sincroniza los despachos y abre el pedido. Revisa la verificación del Orquestador, "
+                           "guarda la conformidad y registra la factura de prueba cuando esté habilitada."),
+            "saldos": ("Cuentas por cobrar y pagar", "Abre Cuentas por cobrar y pagar para importar el auxiliar y revisar "
+                       "el saldo por moneda. Las facturas del agente se incorporan automáticamente a cuentas por cobrar."),
+            "banco": ("Conciliación bancaria", "Importa el extracto, selecciona un movimiento pendiente y revisa las "
+                      "coincidencias. Selecciona el documento y confirma la aplicación en el formulario."),
+        }
+        tema = request.form.get("tema")
+        pregunta = request.form.get("pregunta", "").strip()
+        if len(pregunta) > 600 or (tema and tema not in opciones):
+            abort(400)
+        db = g.db
+        resumen = db.execute("""
+            SELECT COUNT(*) AS despachos, COUNT(f.folio) AS facturados
+            FROM (SELECT DISTINCT orden FROM eventos) e LEFT JOIN facturas f ON f.orden=e.orden
+        """).fetchone()
+        saldos = {}
+        for documento in c.documentos(db):
+            clave = f"{documento['tipo']} {documento['moneda']}"
+            saldos[clave] = saldos.get(clave, 0) + documento["saldo"]
+        conciliaciones = db.execute("""
+            SELECT COUNT(*) FROM movimientos_banco m
+            WHERE NOT EXISTS (SELECT 1 FROM aplicaciones_banco a WHERE a.movimiento_id=m.id)
+        """).fetchone()[0]
+        datos = {"expedientes": resumen["despachos"], "facturados": resumen["facturados"],
+                 "pendientes_de_factura": resumen["despachos"] - resumen["facturados"], "saldos_centavos": saldos,
+                 "movimientos_sin_conciliar": conciliaciones, "guia_del_agente": [op[1] for op in opciones.values()]}
+        texto = pregunta.upper()
+        referencia = re.search(r"\bPED-[0-9]+\b|(?<!\d)\d{4}-\d{6}(?!\d)", texto)
+        if not referencia:
+            referencia = re.search(r"\b(?:OC|ORDEN DE COMPRA|FACTURA|FOLIO)\s+"
+                                   r"(?:N[.°º]+\s*)?([A-Z0-9-]*[0-9][A-Z0-9-]*)\b", texto)
+        if referencia:
+            codigo = referencia.group(1) if referencia.lastindex else referencia.group()
+            expediente = buscar_expediente(expedientes_despachados(), codigo)
+            orden = expediente["orden"] if expediente else codigo
+            factura = db.execute("SELECT * FROM facturas WHERE orden=?", (orden,)).fetchone()
+            conforme = db.execute("SELECT 1 FROM conformidades WHERE orden=?", (orden,)).fetchone()
+            datos["oc"] = {"id": orden, "sincronizada": bool(expediente), "conformidad_registrada": bool(conforme),
+                           "pedido": (expediente["pedido"] if expediente else None) or (codigo if codigo.startswith("PED-") else None),
+                           "oc_vinculada": expediente["oc_ref"] if expediente else (None if codigo.startswith("PED-") else orden)}
+            if factura:
+                datos["oc"].update(folio=factura["folio"], total_centavos=factura["centavos"],
+                                   saldo_centavos=c.saldo_factura(db, factura), vencimiento=factura["vencimiento"])
+            elif expediente and re.search(r"\b(?:POR QU[ÉE]|BLOQUE\w*|IMPED\w*)\b", texto):
+                doc = f.obtener_documentos(db, fuentes, orden)
+                conformidad = db.execute("SELECT * FROM conformidades WHERE orden=?", (orden,)).fetchone()
+                evaluacion = f.evaluar(doc, conformidad)
+                datos["oc"]["motivos"] = evaluacion["motivos"]
+        respuesta = opciones[tema][1] if tema else ""
+        aviso = ""
+        if pregunta and not tema:
+            respuesta = _respuesta_finanzas(pregunta, datos, opciones)
+            if not respuesta:
+                try:
+                    from sie_documentos import ErrorOpenAI, responder_asistente
+
+                    respuesta = responder_asistente("Finanzas", pregunta, datos, os.getenv("OPENAI_API_KEY", ""),
+                                                     os.getenv("OPENAI_CHAT_MODEL") or "gpt-4.1-mini")
+                except ImportError:
+                    aviso = "El asistente compartido no está disponible."
+                except ErrorOpenAI as exc:
+                    aviso = str(exc)
+                if aviso:
+                    respuesta = ("Para verificar un expediente, escribe el folio PED o la OC. Para revisar otros datos, "
+                                 "abre Facturación, Cuentas por cobrar y pagar o Conciliación bancaria.")
+        return render_template("asistente.html", pregunta=pregunta, respuesta=respuesta, aviso=aviso,
+                               opciones=opciones, datos=datos)
 
     @app.post("/pedidos/<orden>/decidir")
     def decidir(orden):

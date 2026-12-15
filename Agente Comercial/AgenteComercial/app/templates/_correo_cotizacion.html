@@ -1,0 +1,11 @@
+{% if correo_cotizacion and c.estado == 'VIGENTE' %}
+<details class="oc-form">
+  <summary>Enviar cotización por correo</summary>
+  <form method="post" action="{{ url_for('enviar_cotizacion_correo', cot_id=c.cotizacion_id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="correo_confirmado" value="{{ correo_cotizacion }}">
+    <p>Se adjuntará el PDF {{ c.codigo }} al correo <strong>{{ correo_cotizacion }}</strong>.</p>
+    <button class="secundario" type="submit">Enviar PDF</button>
+  </form>
+</details>
+{% endif %}

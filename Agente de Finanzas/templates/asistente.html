@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Asistente · Finanzas · SEGCAL</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='finanzas.css') }}">
+</head>
+<body>
+{% include "_cabecera.html" %}
+<main class="ancho" id="contenido">
+  <h1>Asistente de Finanzas</h1>
+  <dl class="saldos indicadores">
+    <div><dt>Despachos por facturar</dt><dd>{{ datos.pendientes_de_factura }}</dd></div>
+    <div><dt>Facturas registradas</dt><dd>{{ datos.facturados }}</dd></div>
+    <div><dt>Movimientos sin conciliar</dt><dd>{{ datos.movimientos_sin_conciliar }}</dd></div>
+    {% for cuenta, saldo in datos.saldos_centavos.items() %}
+      <div><dt>Saldo {{ cuenta }}</dt><dd>{{ "%.2f" | format(saldo / 100) }}</dd></div>
+    {% endfor %}
+  </dl>
+  <section>
+    <form method="post" action="{{ url_for('asistente') }}">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      {% for tema, opcion in opciones.items() %}
+        <button type="submit" class="secundario" name="tema" value="{{ tema }}">{{ opcion[0] }}</button>
+      {% endfor %}
+    </form>
+    {% if aviso %}<p class="aviso" role="status">{{ aviso }}</p>{% endif %}
+    {% if pregunta %}<p><strong>Tu consulta</strong> · {{ pregunta }}</p>{% endif %}
+    {% if respuesta %}<p class="respuesta-asistente" role="status">{{ respuesta }}</p>{% endif %}
+    {% if datos.oc %}
+      <p>{{ 'Pedido ' ~ datos.oc.pedido if datos.oc.pedido else 'Expediente de despacho' }}
+         {% if datos.oc.oc_vinculada %} · OC vinculada {{ datos.oc.oc_vinculada }}{% endif %}
+         · {{ 'Despacho sincronizado' if datos.oc.sincronizada else 'Sin despacho sincronizado' }}
+         {% if datos.oc.folio %} · Factura {{ datos.oc.folio }} · Saldo {{ datos.oc.saldo_centavos | soles }}{% endif %}</p>
+      {% if datos.oc.sincronizada %}<p><a href="{{ url_for('inicio', orden=datos.oc.pedido or datos.oc.id) }}">Abrir expediente</a></p>{% endif %}
+    {% endif %}
+    <form method="post" action="{{ url_for('asistente') }}">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <label>Consulta<textarea name="pregunta" maxlength="600" rows="3" required placeholder="¿En qué estado está el pedido PED-0001?"></textarea></label>
+      <button type="submit">Preguntar</button>
+    </form>
+  </section>
+</main>
+</body>
+</html>

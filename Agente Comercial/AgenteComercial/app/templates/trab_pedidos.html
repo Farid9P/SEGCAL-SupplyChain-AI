@@ -19,7 +19,7 @@
     <tr><td><strong>{{ p.codigo }}</strong></td><td>{{ p.empresa }}</td><td>{{ p.oc_ref }}</td><td>{{ p.cotizacion_codigo }}</td><td>{{ p.medio_pago | medio_pago }}</td>
       <td><span class="etiqueta {{ p.estado | lower }}">{{ p.estado | estado }}</span></td><td>{{ p.actualizado | fecha }}</td>
       <td><a href="{{ url_for('trab_pedido', ped_id=p.id) }}">Ver</a><br><a href="{{ url_for('descargar_pedido_pdf', ped_id=p.id) }}">Pedido PDF</a><br>
-        <a href="{{ url_for('descargar_ot_segcal_pdf', ped_id=p.id) }}">OT SEGCAL</a></td></tr>
+        <a href="{{ url_for('descargar_oc_segcal_pdf', ped_id=p.id) }}">OC SEGCAL</a></td></tr>
   {% endfor %}
   </tbody></table></div>
 {% else %}<section class="tarjeta"><p>No hay pedidos con ese filtro.</p></section>{% endif %}

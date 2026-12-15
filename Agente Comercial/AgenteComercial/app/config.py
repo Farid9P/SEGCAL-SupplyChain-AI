@@ -59,3 +59,4 @@ CREDITO_DIAS_PERMITIDOS = (15, 30)   # SUPUESTO: días de crédito que se pueden
 CANCELACION_OC_HABILITADA = os.environ.get("CANCELACION_OC_HABILITADA", "false").strip().lower() in ("1", "true", "si", "sí", "on")
 CANCELACION_OC_PLAZO_HORAS = int(os.environ.get("CANCELACION_OC_PLAZO_HORAS", "24"))
 CONFIRMAR_ENTREGA_OC = os.environ.get("PC4_CONFIRMAR_ENTREGA", "") == "1"
+COMERCIAL_REPOSICION_HABILITADA = os.environ.get("COMERCIAL_REPOSICION_HABILITADA", "false").strip().lower() in ("1", "true", "si", "sí", "on")

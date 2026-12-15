@@ -13,29 +13,36 @@
   <p class="modo">{{ 'Datos sintéticos · modo de ensayo' if demo else 'Modo integrado · facturas de prueba' }}</p>
   {% for mensaje in get_flashed_messages() %}<p class="aviso" role="status">{{ mensaje }}</p>{% endfor %}
   <dl class="saldos indicadores">
-    <div><dt>Expedientes de despacho</dt><dd>{{ expedientes | length }}</dd></div>
+    <div><dt>Pedidos despachados</dt><dd>{{ total_expedientes }}</dd></div>
     <div><dt>Por revisar o facturar</dt><dd>{{ por_facturar }}</dd></div>
     <div><dt>Facturas de prueba</dt><dd>{{ facturados }}</dd></div>
   </dl>
   {% if not orden %}
     <section>
       <h2>Expedientes despachados</h2>
+      <form method="get" action="{{ url_for('inicio') }}">
+        <label>Buscar pedido<input name="q" type="search" value="{{ q }}" maxlength="60" placeholder="PED-0001 u OC vinculada"></label>
+        <button type="submit">Buscar</button>
+      </form>
       {% if expedientes %}
       <div class="tabla">
         <table>
-          <thead><tr><th>OC</th><th>Guías</th><th>Último despacho</th><th>Facturación</th><th>Acción</th></tr></thead>
+          <thead><tr><th>Pedido</th><th>OC vinculada</th><th>Guías</th><th>Último despacho</th><th>Facturación</th><th>Acción</th></tr></thead>
           <tbody>{% for expediente in expedientes %}
             <tr>
-              <th scope="row">{{ expediente.orden }}</th>
+              <th scope="row">{{ expediente.pedido or 'Sin folio comercial' }}</th>
+              <td>{{ expediente.oc_ref }}</td>
               <td>{{ expediente.guias or '—' }}</td>
               <td>{{ expediente.ultimo_despacho or '—' }}</td>
               <td>{{ 'Factura ' ~ expediente.folio if expediente.folio else 'Por revisar o facturar' }}</td>
-              <td><a href="{{ url_for('inicio', orden=expediente.orden) }}"
-                     aria-label="Abrir expediente {{ expediente.orden }}">Abrir expediente</a></td>
+              <td><a href="{{ url_for('inicio', orden=expediente.pedido or expediente.orden) }}"
+                     aria-label="Abrir expediente {{ expediente.pedido or expediente.orden }}">Abrir expediente</a></td>
             </tr>
           {% endfor %}</tbody>
         </table>
       </div>
+      {% elif q %}
+      <p>No se encontraron pedidos despachados con esa referencia.</p>
       {% else %}
       <p>Usa <strong>Sincronizar despachos</strong> para cargar los expedientes enviados por Logística.</p>
       {% endif %}
@@ -43,7 +50,7 @@
   {% else %}
     <a href="{{ url_for('inicio') }}">Volver a expedientes despachados</a>
     <section>
-      <h2>Orden {{ orden }}</h2>
+      <h2>{{ 'Pedido ' ~ pedido_comercial if pedido_comercial else 'Expediente de despacho' }}</h2>
       <p class="estado {{ 'alerta' if resultado.estado == 'PENDIENTE_DE_REVISION' else 'valido' }}">
         {{ resultado.estado | replace('_', ' ') }}</p>
       {% set revision = resultado.verificacion_orquestador if factura else doc.verificacion %}
@@ -57,8 +64,7 @@
         <p>Responsable · {{ resultado.responsable }}</p>
       {% endif %}
       <dl class="documentos">
-        <div><dt>OC del cliente</dt><dd>{{ doc.pedido.oc_ref if doc.pedido else resultado.oc_ref or '—' }}</dd></div>
-        <div><dt>Pedido</dt><dd>{{ doc.pedido.codigo if doc.pedido else resultado.pedido or '—' }}</dd></div>
+        <div><dt>OC vinculada</dt><dd>{{ oc_vinculada }}</dd></div>
         <div><dt>Cotización</dt><dd>{% if doc.pedido %}{{ doc.pedido.cotizacion }} · v{{ doc.pedido.version }}{% elif resultado.cotizacion %}{{ resultado.cotizacion }} · v{{ resultado.version }}{% else %}—{% endif %}</dd></div>
         <div><dt>Cliente</dt><dd>{{ doc.pedido.cliente if doc.pedido else '—' }}</dd></div>
         <div><dt>Condición de pago</dt><dd>{{ doc.pedido.medio_pago | replace('_',' ') if doc.pedido else '—' }}</dd></div>

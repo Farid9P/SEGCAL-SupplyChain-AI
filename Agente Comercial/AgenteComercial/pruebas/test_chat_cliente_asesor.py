@@ -26,6 +26,10 @@ class ChatClienteAsesor(Web):
 
         asesor = self.app.test_client()
         self.login(ASESOR_EMAIL, c=asesor)
+        chat_interno = asesor.get(f"/copiloto/clientes/{cliente_id}").get_data(as_text=True)
+        self.assertIn(f'href="/copiloto/mensajes/{cliente_id}"', chat_interno)
+        self.assertNotIn(texto_cliente, chat_interno)
+        self.assertEqual(self.sql("SELECT leido FROM mensajes_cliente_asesor WHERE cliente_id=?", cliente_id)[0]["leido"], 0)
         bandeja = asesor.get("/copiloto/mensajes")
         self.assertEqual(bandeja.status_code, 200)
         self.assertIn("Alimentos Andinos Demo", bandeja.get_data(as_text=True))

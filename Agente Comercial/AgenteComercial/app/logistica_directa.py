@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -188,32 +188,48 @@ class ClienteLogistica:
         if not re.fullmatch(r"\d{4}-\d{6}", str(id_orden or "")):
             return None
         eventos = self._request("GET", "/eventos/salida?" + urlencode(
-            {"destino": "ventas", "solo_pendientes": "true"}))
+            {"destino": "ventas", "solo_pendientes": "true", "id_orden": id_orden}))
         if not isinstance(eventos, list):
             return None
         encontrados = [e for e in eventos if isinstance(e, dict)
                        and isinstance(e.get("contenido"), dict)
                        and e["contenido"].get("id_orden") == id_orden]
+        guias = [e for e in encontrados if e.get("tipo") == "pedido_despachado"]
         for evento in reversed(encontrados):
             tipo = evento.get("tipo")
             contenido = evento["contenido"]
             if tipo == "pedido_despachado":
                 guia = str(contenido.get("id_guia", "")).strip()
-                return {"estado": "DESPACHADO", "incidencia": False, "fuente": "LOGISTICA",
+                estado = "DESPACHO_PARCIAL" if contenido.get("completo") is False else "DESPACHADO"
+                return {"estado": estado, "incidencia": False, "fuente": "LOGISTICA",
                         "mensaje_cliente": (f"Logística registró el despacho de tu pedido con la guía {guia}."
                                              if guia else "Logística registró el despacho de tu pedido."),
-                        "id_evento": evento.get("id_evento", "")}
+                        "id_evento": evento.get("id_evento", "") if "completo" not in contenido else "",
+                        "guias_despacho": guias}
             if tipo == "entrega_en_riesgo":
                 return {"estado": "ENTREGA_EN_RIESGO", "incidencia": True, "fuente": "LOGISTICA",
                         "mensaje_cliente": "Logística reportó un riesgo de retraso; el equipo de SEGCAL revisará tu pedido.",
-                        "id_evento": evento.get("id_evento", "")}
+                        "id_evento": evento.get("id_evento", ""), "guias_despacho": guias}
         return None
+
+    def eventos_entrega(self, id_orden):
+        """Lee eventos pendientes de reprogramación o entrega real, si la API los publica."""
+        if not re.fullmatch(r"\d{4}-\d{6}", str(id_orden or "")):
+            return []
+        eventos = self._request("GET", "/eventos/salida?" + urlencode(
+            {"destino": "ventas", "solo_pendientes": "true", "id_orden": id_orden}))
+        if not isinstance(eventos, list):
+            return []
+        permitidos = {"pedido_reprogramado", "pedido_entregado"}
+        return [e for e in eventos if isinstance(e, dict) and e.get("tipo") in permitidos
+                and isinstance(e.get("contenido"), dict)
+                and e["contenido"].get("id_orden") == id_orden]
 
     def confirmar_evento(self, id_evento):
         if not id_evento:
             return False
         try:
-            respuesta = self._request("POST", f"/eventos/salida/{id_evento}/confirmar", {})
+            respuesta = self._request("POST", f"/eventos/salida/{quote(str(id_evento), safe='')}/confirmar?destino=ventas", {})
             return isinstance(respuesta, dict) and respuesta.get("estado") == "procesado"
         except Exception:  # noqa: BLE001 - el evento se volverá a leer si no se pudo confirmar
             return False
@@ -292,7 +308,8 @@ def sincronizar_pendientes(conn, cliente):
         tipo, ref = f["tipo"], f["referencia"]
         try:
             if tipo == "PEDIDO":
-                p = conn.execute("SELECT p.*,c.ruc,c.empresa,q.numero,q.version FROM pedidos p "
+                p = conn.execute("SELECT p.*,COALESCE(p.ruc_compromiso,c.ruc) AS ruc,"
+                                 "COALESCE(p.cliente_compromiso,c.empresa) AS empresa,q.numero,q.version FROM pedidos p "
                                  "JOIN clientes c ON c.id=p.cliente_id JOIN cotizaciones q ON q.id=p.cotizacion_id "
                                  "WHERE p.id=? AND p.estado IN ('ACEPTADO','ACEPTADO_PARCIAL')",
                                  (int(ref),)).fetchone()

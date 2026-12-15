@@ -121,7 +121,7 @@ class TestAdaptadoresFase5(Web):
             if ruta.startswith("/eventos/salida?"):
                 return [{"id_evento": "riesgo-2026-002393-1", "tipo": "entrega_en_riesgo",
                          "contenido": {"id_orden": "2026-002393"}}]
-            if ruta == "/eventos/salida/riesgo-2026-002393-1/confirmar":
+            if ruta == "/eventos/salida/riesgo-2026-002393-1/confirmar?destino=ventas":
                 return {"estado": "procesado"}
             return {}
 
@@ -215,7 +215,7 @@ class TestAdaptadoresFase5(Web):
         self.assertIn("Incidencia en pedido PED-0001", html)
         respuesta = asesor.post(f"/notificaciones-internas/{aviso['id']}/abrir",
             data={"csrf_token": self.token(asesor, "/notificaciones-internas")})
-        self.assertEqual(respuesta.headers["Location"], f"/copiloto/clientes/{cliente}#pedido-{pedido['pedido_id']}")
+        self.assertEqual(respuesta.headers["Location"], f"/copiloto/clientes/{cliente}/documentos#pedido-{pedido['pedido_id']}")
         self.assertEqual(asesor.get(respuesta.headers["Location"]).status_code, 200)
 
     def test_estado_de_prueba_se_consulta_desde_el_chat_sin_datos_financieros(self):

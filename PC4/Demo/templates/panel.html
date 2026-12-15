@@ -25,9 +25,9 @@
 <article><h2>{{ 'Caso normal' if id == 'normal' else 'Excepción de precio' }}</h2>
 <p>{{ 'La OC trae el precio vigente de S/ 23 por par.' if id == 'normal' else 'La OC trae S/ 25 por par de la versión anterior. La versión vigente indica S/ 23.' }}</p>
 <dl>
-  <div><dt>OC</dt><dd>{{ caso.orden }}</dd></div>
-  <div><dt>Cotización evaluada</dt><dd>{{ caso.cotizacion }}</dd></div>
   <div><dt>Pedido</dt><dd>{{ caso.pedido.codigo if caso.pedido else 'Por registrar' }}</dd></div>
+  <div><dt>OC del cliente</dt><dd>{{ caso.orden }}</dd></div>
+  <div><dt>Cotización evaluada</dt><dd>{{ caso.cotizacion }}</dd></div>
   <div><dt>Guía prevista</dt><dd>{{ caso.guia }}</dd></div>
 </dl>
 {% if not caso.entrega_pendiente %}
@@ -70,7 +70,7 @@
 <a href="{{ url_for('muestra', caso=id) }}">Descargar OC de prueba (CSV)</a>
 <a href="{{ url_for('muestra_pdf', caso=id, tipo='oc') }}">Descargar OC de prueba (PDF)</a>
 {% if caso.pedido %}
-{{ enlace_agente(logistica ~ '/?oc=' ~ caso.orden ~ '#pedidos', 'Ver vínculo en Logística') }}
+{{ enlace_agente(logistica ~ '/?pedido=' ~ caso.pedido.codigo ~ '#pedidos', 'Ver pedido en Logística') }}
 {{ enlace_agente(finanzas ~ '/', 'Continuar en Finanzas') }}
 <a href="{{ url_for('muestra_pdf', caso=id, tipo='constancia') }}">Descargar constancia de aceptación (PDF)</a>
 {% endif %}

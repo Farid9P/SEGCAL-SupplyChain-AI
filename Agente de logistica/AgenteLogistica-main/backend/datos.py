@@ -1,8 +1,9 @@
 """Carga de datos desde PostgreSQL y cálculos que combinan varias tablas."""
 from datetime import date, timedelta
+import re
 
 from . import reglas
-from .config import DIAS_AVISO
+from .config import DIAS_AVISO, EXIGIR_PEDIDO_COMERCIAL
 
 
 def _agrupar(filas, clave):
@@ -32,7 +33,9 @@ def cargar_pedidos(conn, hoy: date):
     salida = []
     for p in pedidos:
         its = items.get(p["id_orden"], [])
-        gs = guias_por_orden.get(p["id_orden"], [])
+        registradas = guias_por_orden.get(p["id_orden"], [])
+        gs = [g for g in registradas if g["despachada"]]
+        guia_pendiente = next((g for g in registradas if not g["despachada"]), None)
         saldo, _ = reglas.calcular_saldo(its, [i for g in gs for i in g["items"]])
         saldo_total = sum(x["saldo"] for x in saldo)
         vigente = repro[p["id_orden"]]["fecha_nueva"] if p["id_orden"] in repro else p["fecha_entrega_original"]
@@ -41,6 +44,8 @@ def cargar_pedidos(conn, hoy: date):
             **p,
             "items": its,
             "guias": gs,
+            "guia_pendiente": guia_pendiente,
+            "despacho": reglas.situacion_despacho(p["por_despachar"], guia_pendiente is not None, estado),
             "saldo": saldo,
             "saldo_total": saldo_total,
             "fecha_vigente": vigente,
@@ -105,13 +110,23 @@ def comprometido(pedidos, inv, excluir_orden=None, hasta_fecha=None):
 
 
 def resolver_orden(conn, texto: str):
-    """Acepta '2393', 'OC 2393' o '2026-002393' y devuelve el id_orden (o None)."""
+    """Resuelve el folio PED o la referencia documental a la clave interna."""
     texto = (texto or "").strip()
     if not texto:
         return None
+    if re.match(r"PED\b", texto, re.IGNORECASE):
+        if not re.fullmatch(r"PED-[0-9]+", texto, re.IGNORECASE):
+            return None
+        filas = conn.execute("""
+            SELECT id_orden FROM pedidos
+            WHERE trazabilidad_comercial->>'pedido_comercial'=%s LIMIT 2
+        """, (texto.upper(),)).fetchall()
+        return filas[0]["id_orden"] if len(filas) == 1 else None
     fila = conn.execute("SELECT id_orden FROM pedidos WHERE id_orden = %s", (texto,)).fetchone()
     if fila:
         return fila["id_orden"]
+    if re.fullmatch(r"[0-9]{4}-[0-9]{6}", texto):
+        return None
     num = reglas.numero_oc(texto) or "".join(ch for ch in texto if ch.isdigit())
     if not num:
         return None
@@ -120,6 +135,23 @@ def resolver_orden(conn, texto: str):
         (f"%-{int(num):06d}",),
     ).fetchone()
     return fila["id_orden"] if fila else None
+
+
+def folio_pedido(pedido):
+    return (pedido.get("trazabilidad_comercial") or {}).get("pedido_comercial")
+
+
+def oc_vinculada(pedido):
+    return (pedido.get("trazabilidad_comercial") or {}).get("oc_ref") or pedido["id_orden"]
+
+
+def tiene_pedido_para_despacho(pedido):
+    return bool(folio_pedido(pedido)) or not EXIGIR_PEDIDO_COMERCIAL
+
+
+def exigir_pedido_para_despacho(pedido):
+    if not tiene_pedido_para_despacho(pedido):
+        raise ValueError("Comercial debe confirmar el pedido y vincularlo a la OC antes del despacho.")
 
 
 def buscar_inventario(inv, texto: str, limite=10):

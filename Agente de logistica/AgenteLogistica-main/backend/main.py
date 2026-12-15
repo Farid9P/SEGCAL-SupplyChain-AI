@@ -3,13 +3,14 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import alertas, chat_openai, config, datos, documentos, eventos, excel, herramientas, programador, reglas
+from . import abastecimiento, alertas, chat_openai, config, datos, despacho, documentos, eventos, excel, herramientas, programador, reglas
 from .basedatos import anotar, conexion, iniciar
 
 logging.basicConfig(level=logging.INFO)
@@ -40,7 +41,8 @@ def estado():
         inv = conn.execute("SELECT MIN(fecha_carga) AS f, COUNT(*) AS n FROM inventario").fetchone()
         n_ped = conn.execute("SELECT COUNT(*) AS n FROM pedidos").fetchone()["n"]
     return herramientas.limpiar({
-        "hoy": config.hoy(), "fecha_simulada": bool(config.FECHA_SIMULADA), "whatsapp": config.WHATSAPP_MODO,
+        "hoy": config.hoy(), "fecha_real": config.ahora().date().isoformat(),
+        "fecha_simulada": bool(config.FECHA_SIMULADA), "whatsapp": config.WHATSAPP_MODO,
         "openai": bool(config.OPENAI_API_KEY), "inventario_cargado": inv["f"], "productos": inv["n"], "pedidos": n_ped,
     })
 
@@ -69,7 +71,7 @@ def tag(nombre: str, oc: str = "", producto: str = ""):
     fn = herramientas.TAGS.get(nombre)
     if not fn:
         raise HTTPException(404, "Tag desconocido.")
-    if nombre == "pedido":
+    if nombre in {"pedido", "riesgo"}:
         if not oc:
             raise HTTPException(400, "Falta el número de OC.")
         return fn(oc)
@@ -250,50 +252,81 @@ def reprogramar(c: dict = Body(...)):
         raise HTTPException(400, str(e))
 
 
+def _operacion(accion, *args):
+    try:
+        with conexion() as conn:
+            return accion(conn, *args)
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/compras/faltantes")
+def faltantes_compra(oc: str):
+    return _operacion(abastecimiento.faltantes_pedido, oc)
+
+
 @app.post("/api/compras")
 def registrar_compra(c: dict = Body(...)):
-    try:
-        cantidad = float(c.get("cantidad", 0))
-        if isinstance(c.get("cantidad"), bool) or not 0 < cantidad < 10**10:
-            raise ValueError("Ingresa una cantidad de compra positiva.")
-        with conexion() as conn:
-            inv = datos.cargar_inventario(conn)
-            hallados = datos.buscar_inventario(inv, c.get("producto", ""), 5)
-            if len(hallados) != 1:
-                raise ValueError("Precisa el producto: " + ("no hay coincidencias." if not hallados else
-                                 "coincide con " + "; ".join(f"{r['id_producto']} {r['descripcion']}" for r in hallados)))
-            q = c.get("proveedor", "").strip()
-            prov = conn.execute("SELECT * FROM proveedores WHERE ruc=%s OR nombre ILIKE %s LIMIT 2", (q, f"%{q}%")).fetchall()
-            if len(prov) != 1:
-                raise ValueError("Precisa el proveedor (RUC o nombre único).")
-            r = hallados[0]
-            fc = reglas.a_fecha(c.get("fecha_compra")) or config.hoy()
-            fp = reglas.a_fecha(c.get("fecha_prometida"))
-            if not fp:
-                raise ValueError("Falta la fecha prometida (AAAA-MM-DD).")
-            conn.execute(
-                """INSERT INTO compras_proveedor (fecha_compra, ruc_proveedor, id_producto, descripcion, cantidad, fecha_prometida)
-                   VALUES (%s,%s,%s,%s,%s,%s)""",
-                (fc, prov[0]["ruc"], r["id_producto"], r["descripcion"], cantidad, fp))
-            anotar(conn, "registrar_compra", f"{prov[0]['nombre']} · {r['id_producto']} x{c.get('cantidad')} · prometida {fp}")
-        return {"mensaje": f"Compra registrada a {prov[0]['nombre']}: {r['descripcion']}, llega ~{reglas.f(fp)}."}
-    except (ValueError, TypeError, OverflowError) as e:
-        raise HTTPException(400, str(e))
+    return _operacion(abastecimiento.registrar_compra, c)
 
 
 @app.post("/api/compras/recepcion")
 def recibir_compra(c: dict = Body(...)):
-    id_compra = str(c.get("id_compra") or "")
-    fecha = reglas.a_fecha(c["fecha"]) if c.get("fecha") else config.hoy()
-    if not id_compra.isascii() or not id_compra.isdigit() or len(id_compra) > 9 or not fecha:
-        raise HTTPException(400, "Revisa el número de compra y la fecha de recepción.")
-    with conexion() as conn:
-        cur = conn.execute("UPDATE compras_proveedor SET fecha_recepcion=%s WHERE id_compra=%s AND fecha_recepcion IS NULL",
-                           (fecha, int(id_compra)))
-        if cur.rowcount == 0:
-            raise HTTPException(400, "Compra no encontrada o ya recibida.")
-        anotar(conn, "recepcion_compra", f"compra {c.get('id_compra')}")
-    return {"mensaje": "Recepción registrada."}
+    fecha = reglas.a_fecha(c["fecha"]) if c.get("fecha") else config.ahora().date()
+    return _operacion(abastecimiento.recibir_compra, c.get("id_compra"), fecha)
+
+
+@app.get("/api/despacho/estado")
+def estado_despacho(oc: str):
+    return _operacion(despacho.estado, oc)
+
+
+@app.post("/api/despacho/despachar")
+def marcar_para_despacho(c: dict = Body(...)):
+    return _operacion(despacho.marcar_despachar, c.get("oc"))
+
+
+@app.post("/api/despacho/quitar")
+def quitar_de_despacho(c: dict = Body(...)):
+    return _operacion(despacho.quitar_despachar, c.get("oc"))
+
+
+@app.get("/api/despacho/formulario")
+def formulario_guia(oc: str):
+    return _operacion(despacho.formulario, oc)
+
+
+@app.post("/api/despacho/guia")
+def generar_guia(c: dict = Body(...)):
+    return _operacion(despacho.guardar_guia, c)
+
+
+@app.post("/api/despacho/anular")
+def anular_guia(c: dict = Body(...)):
+    return _operacion(despacho.anular_guia, c.get("oc"), c.get("id_guia"))
+
+
+@app.post("/api/despacho/despachado")
+def confirmar_salida(c: dict = Body(...)):
+    return _operacion(despacho.marcar_despachado, c.get("oc"), c.get("fecha"), c.get("id_guia"))
+
+
+@app.get("/api/despacho/guia/{id_guia:path}/pdf")
+def guia_pdf(id_guia: str):
+    from .guia_pdf import renderizar
+
+    guia = _operacion(despacho.datos_guia, id_guia)
+    return Response(renderizar(guia), media_type="application/pdf",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote('Guia-' + id_guia + '.pdf', safe='')}",
+                             "Cache-Control": "private, no-store"})
+
+
+@app.get("/api/despacho/guia/{id_guia:path}/excel")
+def guia_excel(id_guia: str):
+    guia = _operacion(despacho.datos_guia, id_guia)
+    return Response(excel.excel_guia(guia), media_type=XLSX,
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote('Guia-' + id_guia + '.xlsx', safe='')}",
+                             "Cache-Control": "private, no-store"})
 
 
 # -------------------------------------------------------------- contingencia
@@ -363,7 +396,7 @@ def guia_para_finanzas(id_guia: str):
         guia = conn.execute(
             "SELECT g.id_guia, g.id_orden, g.fecha_traslado, g.cliente_ruc, g.cliente_nombre, "
             "p.trazabilidad_comercial AS trazabilidad "
-            "FROM guias g JOIN pedidos p ON p.id_orden=g.id_orden WHERE g.id_guia=%s", (id_guia,)
+            "FROM guias g JOIN pedidos p ON p.id_orden=g.id_orden WHERE g.id_guia=%s AND g.despachada", (id_guia,)
         ).fetchone()
         if guia is None:
             raise HTTPException(404, "Guía no encontrada.")

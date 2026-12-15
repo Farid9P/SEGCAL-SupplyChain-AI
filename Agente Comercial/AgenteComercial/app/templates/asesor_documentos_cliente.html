@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block titulo %}Gestión comercial · {{ cliente.empresa }}{% endblock %}
+{% block titulo %}Gestión manual · {{ cliente.empresa }}{% endblock %}
 {% block contenido %}
-<p class="migas"><a href="{{ url_for('asesor_atender_cliente', cliente_id=cliente.id) }}">← Volver al chat de atención</a> · <a href="{{ url_for('asesor_clientes') }}">Directorio</a></p>
-<h1>Gestión comercial</h1>
+<p class="migas"><a href="{{ url_for('asesor_gestion_manual') }}">← Elegir otro cliente</a> · <a href="{{ url_for('asesor_atender_cliente', cliente_id=cliente.id) }}">Abrir chat de este cliente</a></p>
+<h1>Gestión manual</h1>
 {% if entregas %}
 <section class="tarjeta">
   <h2>OC pendientes de confirmación de entrega</h2>
@@ -18,7 +18,15 @@
     <dt>Correo</dt><dd>{{ cliente.email }}</dd><dt>Teléfono</dt><dd>{{ cliente.telefono }}</dd>
     <dt>Dirección</dt><dd>{{ cliente.direccion }}</dd>
   </dl>
+  <div class="acciones accesos-manuales">
+    <a class="secundario enlace-boton" href="#nueva-cotizacion">Nueva cotización</a>
+    <a class="secundario enlace-boton" href="#cotizaciones">Cotizaciones y OC</a>
+    <a class="secundario enlace-boton" href="#pedidos">Pedidos y entregas</a>
+    <a class="secundario enlace-boton" href="#documentos-pdf">Adjuntos PDF</a>
+  </div>
 </section>
+
+{% include "contacto_kpis.html" %}
 
 <section class="tarjeta">
   <h2>Consulta de Finanzas</h2>
@@ -38,13 +46,13 @@
 
 <section class="tarjeta" id="documentos-pdf">
   <h2>Documentos PDF del cliente</h2>
-  <p>Adjunta una cotización de referencia o una OT del cliente al expediente. El PDF se procesa localmente y no se envía a OpenAI.</p>
+  <p>Adjunta una cotización de referencia o una OC del cliente al expediente. El PDF se procesa localmente y no se envía a OpenAI.</p>
   <details class="chat-plegable pdf-plegable">
-    <summary>Adjuntar PDF · cotización u OT</summary>
+    <summary>Adjuntar PDF · cotización u OC</summary>
     <form method="post" action="{{ url_for('asesor_cargar_documento', cliente_id=cliente.id) }}" enctype="multipart/form-data" class="pdf-contacto">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>Tipo de documento
-        <select name="tipo_documento" required><option value="">Selecciona el tipo</option><option value="OT_CLIENTE">OT del cliente</option><option value="COTIZACION">Cotización de referencia</option></select>
+        <select name="tipo_documento" required><option value="">Selecciona el tipo</option><option value="OC_CLIENTE">OC del cliente</option><option value="COTIZACION">Cotización de referencia</option></select>
       </label>
       <label>Adjunta un PDF digital<input type="file" name="documento_pdf" accept="application/pdf,.pdf" required></label>
       <button type="submit" class="secundario">Adjuntar al expediente</button>
@@ -52,11 +60,11 @@
     </form>
   </details>
   {% if archivos_pdf %}<h3>Documentos adjuntos</h3><ul class="lista">{% for archivo in archivos_pdf %}
-    <li><a href="{{ url_for('descargar_archivo_pdf', archivo_id=archivo.id) }}">{{ archivo.nombre_original }}</a> · {{ 'OT del cliente' if archivo.tipo == 'OT_CLIENTE' else 'Cotización de referencia' }} · {{ archivo.creado | fecha }}</li>
+    <li><a href="{{ url_for('descargar_archivo_pdf', archivo_id=archivo.id) }}">{{ archivo.nombre_original }}</a> · {{ 'OC del cliente' if archivo.tipo == 'OC_CLIENTE' else 'Cotización de referencia' }} · {{ archivo.creado | fecha }}</li>
   {% endfor %}</ul>{% else %}<p>Sin documentos PDF adjuntos.</p>{% endif %}
 </section>
 
-<section class="tarjeta">
+<section class="tarjeta" id="nueva-cotizacion">
   <h2>Preparar una cotización</h2>
   <p>Registra los productos y cantidades conversados. El motor usa los precios confirmados que encuentre; si falta un precio o se activa una regla de revisión, no emite la cotización y deja un escalamiento para el supervisor. La cotización no reserva inventario.</p>
   <form method="post" action="{{ url_for('asesor_crear_cotizacion', cliente_id=cliente.id) }}">
@@ -76,7 +84,7 @@
   </form>
 </section>
 
-<section class="tarjeta">
+<section class="tarjeta" id="cotizaciones">
   <h2>Cotizaciones de este cliente</h2>
   {% if cotizaciones %}
     {% for c in cotizaciones %}
@@ -85,7 +93,9 @@
       <p>Creada {{ c.creado | fecha }} · Vigente hasta {{ c.vigente_hasta | fecha }} · Total <strong>{{ c.total | soles }}</strong> <small>(sin IGV)</small></p>
       <p><a class="secundario enlace-boton" href="{{ url_for('descargar_cotizacion_pdf', cot_id=c.cotizacion_id) }}">Descargar cotización PDF</a>
         {% if c.pedido_id %}<a class="secundario enlace-boton" href="{{ url_for('descargar_pedido_pdf', ped_id=c.pedido_id) }}">Pedido PDF</a>
-        <a class="secundario enlace-boton" href="{{ url_for('descargar_ot_segcal_pdf', ped_id=c.pedido_id) }}">OT SEGCAL</a>{% endif %}</p>
+        <a class="secundario enlace-boton" href="{{ url_for('descargar_oc_segcal_pdf', ped_id=c.pedido_id) }}">OC SEGCAL</a>{% endif %}</p>
+      {% include "_correo_cotizacion.html" %}
+      {% with tipo_correo='COTIZACION', objeto_correo=c.cotizacion_id %}{% include "_historial_correo.html" %}{% endwith %}
       {% if c.versiones | length > 1 %}<p class="nota">Historial: {% for v in c.versiones %}v{{ v.version }} ({{ v.estado | estado }}){% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
       <section class="oc-form entrega-estimada">
         <h4>Ventana estimada de entrega</h4>
@@ -170,12 +180,12 @@
   {% else %}<p>Este cliente todavía no tiene cotizaciones.</p>{% endif %}
 </section>
 
-<section class="tarjeta">
+<section class="tarjeta" id="pedidos">
   <h2>Pedidos</h2>
   {% if pedidos %}<div class="tabla-ancha"><table>
     <thead><tr><th>Pedido SEGCAL</th><th>OC del cliente</th><th>Cotización de origen</th><th>Pago</th><th>Estado comercial</th><th>Estado logístico</th><th>Ventana de entrega</th><th>Actualizado</th><th>Documentos</th></tr></thead>
-    <tbody>{% for p in pedidos %}<tr id="pedido-{{ p.pedido_id }}"><td>{{ p.codigo }}</td><td>{{ p.oc_ref }}</td><td>{{ p.cotizacion_codigo }}</td><td>{{ p.medio_pago | medio_pago }}</td><td><span class="etiqueta {{ p.estado | lower }}">{{ p.estado | estado }}</span>{% if p.motivo == 'ESPERA_REPOSICION' %}<small> · Espera de reposición</small>{% endif %}</td><td>{% if p.logistica and p.logistica.estado != 'NO_DISPONIBLE' %}{{ p.logistica.estado | lower | replace('_',' ') }}{% if p.logistica.fuente == 'LOCAL_SINTETICO' %}<small> · prueba local</small>{% endif %}{% else %}Logística no disponible{% endif %}</td>
-      <td>{% if p.estimacion_entrega %}<strong>{{ p.estimacion_entrega.fecha_desde | fecha }}{% if p.estimacion_entrega.fecha_hasta != p.estimacion_entrega.fecha_desde %} al {{ p.estimacion_entrega.fecha_hasta | fecha }}{% endif %}</strong><br><small>Orientativa, no garantizada{% if p.estimacion_entrega.origen == 'COTIZACION' %} · heredada de la cotización{% endif %}</small>{% else %}<small>Sin estimación</small>{% endif %}
+    <tbody>{% for p in pedidos %}<tr id="pedido-{{ p.pedido_id }}"><td>{{ p.codigo }}</td><td>{{ p.oc_ref }}</td><td>{{ p.cotizacion_codigo }}</td><td>{{ p.medio_pago | medio_pago }}</td><td><span class="etiqueta {{ p.estado | lower }}">{{ p.estado | estado }}</span>{% if p.motivo == 'ESPERA_REPOSICION' %}<small> · Espera de reposición</small>{% endif %}</td><td>{% if p.logistica and p.logistica.estado != 'NO_DISPONIBLE' %}{{ p.logistica.estado | lower | replace('_',' ') }}{% if p.logistica.fuente == 'LOCAL_SINTETICO' %}<small> · prueba local</small>{% endif %}{% else %}Logística no disponible{% endif %}{% include "_guias_despacho.html" %}</td>
+      <td>{% if p.estimacion_entrega %}<strong>{{ p.estimacion_entrega.fecha_desde | fecha }}{% if p.estimacion_entrega.fecha_hasta != p.estimacion_entrega.fecha_desde %} al {{ p.estimacion_entrega.fecha_hasta | fecha }}{% endif %}</strong><br><small>Orientativa, no garantizada{% if p.estimacion_entrega.origen == 'COTIZACION' %} · heredada de la cotización{% endif %}</small>{% else %}<small>Sin estimación</small>{% endif %}{% if p.fecha_entrega_real %}<br><strong>Entrega real: {{ p.fecha_entrega_real | fecha }}</strong>{% endif %}
         {% if p.historial_entrega %}<details><summary>Historial · {{ p.historial_entrega|length }}</summary><ol class="lista">{% for h in p.historial_entrega %}<li>{{ h.fecha_desde | fecha }}{% if h.fecha_hasta != h.fecha_desde %} al {{ h.fecha_hasta | fecha }}{% endif %} · {{ h.motivo }} · {{ h.actor_rol }} · {{ h.creado | fecha }}</li>{% endfor %}</ol></details>{% endif %}
         {% if p.estado in ('ACEPTADO','ACEPTADO_PARCIAL') %}<details><summary>Actualizar fecha</summary>
           <form method="post" action="{{ url_for('asesor_actualizar_entrega_estimada', cliente_id=cliente.id) }}">
@@ -186,7 +196,9 @@
             <button class="secundario" type="submit">Guardar cambio</button>
           </form>
         </details>{% endif %}
-      </td><td>{{ p.actualizado | fecha }}</td><td><a href="{{ url_for('descargar_pedido_pdf', ped_id=p.pedido_id) }}">Pedido PDF</a><br><a href="{{ url_for('descargar_ot_segcal_pdf', ped_id=p.pedido_id) }}">OT SEGCAL</a>{% if p.whatsapp %}<br><a href="{{ p.whatsapp }}" target="_blank" rel="noopener noreferrer">Preparar mensaje en WhatsApp</a>{% endif %}</td></tr>{% endfor %}</tbody>
+      </td><td>{{ p.actualizado | fecha }}</td><td><a href="{{ url_for('descargar_pedido_pdf', ped_id=p.pedido_id) }}">Pedido PDF</a><br><a href="{{ url_for('descargar_oc_segcal_pdf', ped_id=p.pedido_id) }}">OC SEGCAL</a>{% if p.whatsapp %}<br><a href="{{ p.whatsapp }}" target="_blank" rel="noopener noreferrer">Preparar mensaje en WhatsApp</a>{% endif %}
+      {% with tipo_correo='PEDIDO', objeto_correo=p.pedido_id %}{% include "_historial_correo.html" %}{% endwith %}
+      </td></tr>{% endfor %}</tbody>
   </table></div>{% else %}<p>Este cliente todavía no tiene pedidos.</p>{% endif %}
 </section>
 {% endblock %}

@@ -28,13 +28,13 @@
 {% if filas %}
 <div class="tabla-ancha"><table>
   <caption class="solo-lector">Directorio de clientes</caption>
-  <thead><tr><th>Empresa</th><th>RUC</th><th>Contacto</th><th>Correo</th><th>Teléfono</th><th>Pedidos</th><th>Estado</th><th>Acciones</th></tr></thead>
+  <thead><tr><th>Empresa</th><th>RUC</th><th>Contacto</th><th>Correo</th><th>Teléfono</th><th>Cotizaciones</th><th>Pedidos totales</th><th>Pedidos este mes</th><th>Estado</th><th>Acciones</th></tr></thead>
   <tbody>{% for c in filas %}<tr>
     <td><strong>{{ c.empresa }}</strong>{% if c.es_visitante %} <span class="etiqueta alternativa_pendiente">visitante</span>{% elif c.sintetico %} <span class="etiqueta supersedida">demo</span>{% endif %}{% if not c.cuenta_activa and not c.es_visitante %}<br><small>Sin acceso al portal</small>{% endif %}</td>
-    <td>{{ c.ruc }}</td><td>{{ c.representante }}</td><td>{{ c.email }}</td><td>{{ c.telefono }}</td><td>{{ c.n_ped }}</td>
+    <td>{{ c.ruc }}</td><td>{{ c.representante }}</td><td>{{ c.email }}</td><td>{{ c.telefono }}</td><td>{{ c.n_cot }}</td><td>{{ c.n_ped }}</td><td>{{ c.n_ped_mes }}</td>
     <td>{% if c.archivado %}<span class="etiqueta vencida">Archivado</span>{% else %}<span class="etiqueta vigente">Activo</span>{% endif %}</td>
     <td class="acciones-contacto">
-      {% if usuario.rol == 'asesor' %}<a class="secundario-azul" href="{{ url_for('asesor_atender_cliente', cliente_id=c.id) }}">Atender</a><a href="{{ url_for('asesor_editar_contacto', cliente_id=c.id) }}">Editar contacto</a>{% else %}<a href="{{ url_for('trab_contacto', cli_id=c.id) }}">Ver ficha</a>{% endif %}
+      {% if usuario.rol == 'asesor' %}<a class="secundario-azul" href="{{ url_for('asesor_atender_cliente', cliente_id=c.id) }}">Abrir chat</a><a href="{{ url_for('asesor_documentos_cliente', cliente_id=c.id) }}">Gestión manual</a><a href="{{ url_for('asesor_editar_contacto', cliente_id=c.id) }}">Editar contacto</a>{% else %}<a href="{{ url_for('trab_contacto', cli_id=c.id) }}">Ver ficha</a>{% endif %}
       <form method="post" action="{{ url_for('cambiar_archivo_contacto', cliente_id=c.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="accion" value="{{ 'restaurar' if c.archivado else 'archivar' }}">

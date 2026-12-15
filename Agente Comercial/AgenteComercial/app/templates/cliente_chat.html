@@ -48,14 +48,14 @@
     </details>
     {% endif %}
     <details class="chat-plegable pdf-plegable">
-      <summary>Adjuntar PDF · cotización u OT</summary>
+      <summary>Adjuntar PDF · cotización u OC</summary>
       <form method="post" action="{{ url_for('asistente') if visitante else url_for('cliente_chat_documentos') }}" enctype="multipart/form-data" class="pdf-contacto" data-typing="true">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {% if visitante %}<input type="hidden" name="accion" value="adjuntar_documento">{% endif %}
         <label>Tipo de documento
           <select name="tipo_documento" required>
             <option value="">Selecciona el tipo</option>
-            <option value="OT_CLIENTE">OT del cliente</option>
+            <option value="OC_CLIENTE">OC del cliente</option>
             <option value="COTIZACION">Cotización de referencia</option>
           </select>
         </label>
@@ -158,7 +158,7 @@
   <h2>Documentos adjuntos a esta atención</h2>
   <ul class="lista">{% for archivo in archivos_pdf %}
     <li><a href="{{ url_for('descargar_archivo_pdf', archivo_id=archivo.id) }}">{{ archivo.nombre_original }}</a>
-      · {{ 'OT del cliente' if archivo.tipo == 'OT_CLIENTE' else 'Cotización de referencia' }} · {{ archivo.creado | fecha }}
+      · {{ 'OC del cliente' if archivo.tipo == 'OC_CLIENTE' else 'Cotización de referencia' }} · {{ archivo.creado | fecha }}
       {% if archivo.resumen.referencias %}<small> · {{ archivo.resumen.referencias | join(', ') }}</small>{% endif %}</li>
   {% endfor %}</ul>
 </section>

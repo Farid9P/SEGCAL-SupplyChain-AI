@@ -63,7 +63,12 @@ class FlujoAsesor(Web):
         inicio = self.asesor.get("/copiloto")
         directorio = self.asesor.get("/clientes")
         self.assertEqual(inicio.status_code, 200)
-        self.assertIn(f"/copiloto/clientes/{self.cliente_a}", inicio.get_data(as_text=True))
+        html = inicio.get_data(as_text=True)
+        self.assertIn('href="/copiloto/chat"', html)
+        self.assertIn('href="/copiloto/manual"', html)
+        manual = self.asesor.get("/copiloto/manual?q=Alimentos").get_data(as_text=True)
+        self.assertIn(f'href="/copiloto/clientes/{self.cliente_a}/documentos"', manual)
+        self.assertNotIn(f'href="/copiloto/clientes/{self.cliente_b}/documentos"', manual)
         self.assertIn(f"/copiloto/clientes/{self.cliente_a}", directorio.get_data(as_text=True))
         espacio = self.asesor.get(f"/copiloto/clientes/{self.cliente_a}")
         self.assertEqual(espacio.status_code, 200)
@@ -185,6 +190,7 @@ class FlujoAsesor(Web):
         self.assertNotIn("Precio unitario", html)
 
     def test_asesor_solicita_reposicion_y_supervisor_recibe_aviso_sin_cambiar_stock(self):
+        self.app.config["COMERCIAL_REPOSICION_HABILITADA"] = True
         catalogo = self.asesor.get("/copiloto/catalogo")
         self.assertEqual(catalogo.status_code, 200)
         self.assertIn("Solicitar reposición", catalogo.get_data(as_text=True))
@@ -281,7 +287,7 @@ class FlujoAsesor(Web):
 
     def test_chat_asesor_crea_cotizacion_y_la_convierte_en_pedido_con_el_motor(self):
         inicio = self.asesor.get(f"/copiloto/clientes/{self.cliente_a}").get_data(as_text=True)
-        self.assertIn('class="chat-plegable chat-opciones"', inicio)
+        self.assertIn('class="chat-plegable chat-opciones" open', inicio)
         self.assertNotIn('class="chat-plegable pdf-plegable"', inicio)
         self.assertIn("Crear cotización", inicio)
         gestion = self.asesor.get(f"/copiloto/clientes/{self.cliente_a}/documentos").get_data(as_text=True)
@@ -335,6 +341,16 @@ class FlujoAsesor(Web):
         self.assertIn("Completa los datos de la OC recibida del cliente", html)
         self.assertIn('name="oc_ref"', html)
 
+    def test_opcion_rapida_de_pedido_pide_elegir_cotizacion_y_no_registra_una_oc_sola(self):
+        cot = self.crear_cotizacion_directa(self.cliente_a)
+        html = self.conversar(self.cliente_a, accion="crear_pedido").get_data(as_text=True)
+        self.assertIn("¿Con qué cotización vigente quieres validar la OC del cliente?", html)
+        self.assertIn(cot["codigo"], html)
+        html = self.conversar(self.cliente_a, accion=f"sel:{cot['cotizacion_id']}").get_data(as_text=True)
+        self.assertIn("Completa los datos de la OC recibida del cliente", html)
+        self.assertIn('name="oc_ref"', html)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM pedidos")[0][0], 0)
+
     def test_chat_asesor_no_revela_cotizacion_de_otro_cliente_y_cliente_no_accede(self):
         cot_ajena = self.crear_cotizacion_directa(self.cliente_b)
         r = self.conversar(self.cliente_a, accion=f"cot:{cot_ajena['cotizacion_id']}")
@@ -344,6 +360,39 @@ class FlujoAsesor(Web):
         r = cliente.post(f"/copiloto/clientes/{self.cliente_a}/chat",
                          data={"csrf_token": self.token(cliente, "/cliente"), "texto": "ver cotizaciones"})
         self.assertEqual(r.status_code, 403)
+
+    def test_pregunta_por_aprobacion_usa_registro_y_no_sale_del_expediente(self):
+        cot = self.crear_cotizacion_directa(self.cliente_a)
+        folio = cot["codigo"].split("-v")[0]
+        pregunta = f"¿El escalamiento del {folio} fue aprobado?"
+        con = conectar(self.db)
+        try:
+            caso = mr.solicitar_credito(con, self.cliente_a, cot["cotizacion_id"], 15)
+            esc = caso["escalamiento_id"]
+            self.conversar(self.cliente_a, accion=f"cot:{cot['cotizacion_id']}")
+            pendiente = self.conversar(self.cliente_a, texto=pregunta).get_data(as_text=True)
+            self.assertIn("pendiente de decisión de Supervisión", pendiente)
+            revisor = self.sql("SELECT id FROM usuarios WHERE email=?", TRABAJADOR_EMAIL)[0]["id"]
+            self.assertTrue(mr.resolver_escalamiento(con, esc, revisor, "APROBAR", params={"dias": 15})["ok"])
+        finally:
+            con.close()
+        html = self.conversar(self.cliente_a, texto=pregunta).get_data(as_text=True)
+        self.assertIn(f"ESC-{esc:04d} (crédito de {folio}-v1) está aprobado", html)
+        self.assertIn(f"La aprobación generó {folio}-v2", html)
+        self.assertIn("El crédito aprobado es a 15 días", html)
+        vigente = self.conversar(self.cliente_a, texto=f"¿Aprobaron el escalamiento de {folio}-v2?")
+        self.assertIn(f"ESC-{esc:04d} (crédito de {folio}-v1) está aprobado", vigente.get_data(as_text=True))
+        self.assertIn("APROBAR", self.sql("SELECT decision FROM escalamientos WHERE id=?", esc)[0]["decision"])
+
+        externo = self.conversar(self.cliente_b, texto=pregunta).get_data(as_text=True)
+        self.assertIn("No encontré un escalamiento", externo)
+        self.assertNotIn(f"ESC-{esc:04d}", externo)
+
+        cliente = self.app.test_client()
+        self.login("cliente1@demo.pe", c=cliente)
+        visible = cliente.post("/cliente/chat", data={"csrf_token": self.token(cliente, "/cliente/chat"),
+                               "texto": pregunta}, follow_redirects=True).get_data(as_text=True)
+        self.assertIn("está aprobado", visible)
 
     def test_chat_global_asesor_busca_cliente_por_nombre_y_abre_su_atencion(self):
         cot = self.crear_cotizacion_directa(self.cliente_a)

@@ -11,6 +11,6 @@
 </form>
 {% if filas %}<div class="tabla-ancha"><table><caption class="solo-lector">Cotizaciones de los clientes</caption>
   <thead><tr><th>Código</th><th>Cliente</th><th>Estado</th><th>Creada</th><th class="der">Total (sin IGV)</th><th></th></tr></thead>
-  <tbody>{% for c in filas %}<tr><td><strong>{{ c.codigo }}</strong></td><td>{{ c.empresa }}</td><td><span class="etiqueta {{ c.estado | lower }}">{{ c.estado | estado }}</span></td><td>{{ c.creado | fecha }}</td><td class="der">{{ c.total | soles }}</td><td><a href="{{ url_for('asesor_atender_cliente', cliente_id=c.cliente_id, _anchor='cotizacion-' ~ c.id) }}">Abrir</a><br><a href="{{ url_for('descargar_cotizacion_pdf', cot_id=c.id) }}">PDF</a></td></tr>{% endfor %}</tbody>
+  <tbody>{% for c in filas %}<tr><td><strong>{{ c.codigo }}</strong></td><td>{{ c.empresa }}</td><td><span class="etiqueta {{ c.estado | lower }}">{{ c.estado | estado }}</span></td><td>{{ c.creado | fecha }}</td><td class="der">{{ c.total | soles }}</td><td><a href="{{ url_for('asesor_documentos_cliente', cliente_id=c.cliente_id, _anchor='cotizacion-' ~ c.id) }}">Abrir</a><br><a href="{{ url_for('descargar_cotizacion_pdf', cot_id=c.id) }}">PDF</a></td></tr>{% endfor %}</tbody>
 </table></div>{% else %}<section class="tarjeta"><p>No hay cotizaciones con esos filtros.</p></section>{% endif %}
 {% endblock %}

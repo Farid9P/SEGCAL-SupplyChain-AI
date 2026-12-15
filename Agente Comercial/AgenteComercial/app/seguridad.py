@@ -2,8 +2,10 @@
 import hashlib
 import hmac
 import os
+import re
 
 ITERACIONES = 200_000
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def hashear(password: str) -> str:

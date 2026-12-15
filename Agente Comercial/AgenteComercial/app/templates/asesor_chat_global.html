@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block titulo %}Elegir cliente · Copiloto{% endblock %}
 {% block contenido %}
-<p class="migas"><a href="{{ url_for('asesor_copiloto') }}">← Copiloto asesor</a></p>
-<h1>Copiloto conversacional del asesor</h1>
-<p>Escribe el nombre de la empresa, representante o correo. El copiloto buscará la cuenta y te llevará a sus cotizaciones.</p>
+<p class="migas"><a href="{{ url_for('asesor_copiloto') }}">← Inicio</a> · <a href="{{ url_for('asesor_gestion_manual') }}">Gestión manual</a></p>
+<h1>Chat del asesor</h1>
+<p>Escribe el nombre de la empresa, representante o correo, o elige un cliente de las opciones rápidas.</p>
 <section class="tarjeta" aria-label="Chat para seleccionar cliente">
   <div class="conversacion">
     <div class="mensajes" role="log" aria-live="polite">
@@ -13,7 +13,10 @@
     <div class="controles">
       {% if op.botones %}<form method="post" action="{{ url_for('asesor_chat_selector_enviar') }}" data-typing="true">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <div class="botones">{% for accion, etiqueta in op.botones %}<button class="chip" type="submit" name="accion" value="{{ accion }}">{{ etiqueta }}</button>{% endfor %}</div>
+        <fieldset class="opciones-copiloto">
+          <legend>Opciones rápidas</legend>
+          <div class="botones">{% for accion, etiqueta in op.botones %}<button class="chip" type="submit" name="accion" value="{{ accion }}">{{ etiqueta }}</button>{% endfor %}</div>
+        </fieldset>
       </form>{% endif %}
       <form method="post" action="{{ url_for('asesor_chat_selector_enviar') }}" class="entrada" autocomplete="off" data-typing="true">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

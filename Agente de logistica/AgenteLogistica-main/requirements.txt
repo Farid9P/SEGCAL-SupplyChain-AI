@@ -5,6 +5,7 @@ python-multipart==0.0.20
 python-dotenv==1.0.1
 openpyxl==3.1.5
 pypdf>=5
+reportlab>=4
 httpx==0.28.1
 apscheduler==3.10.4
 pydantic>=2.7

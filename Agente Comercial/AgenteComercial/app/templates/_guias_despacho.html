@@ -1,0 +1,23 @@
+{% if p.logistica and p.logistica.fecha_entrega_estimada %}
+<p class="nota">Entrega reprogramada por Logística · {{ p.logistica.fecha_entrega_estimada | fecha }}</p>
+{% endif %}
+{% if p.logistica and p.logistica.guias_despacho %}
+<details>
+  <summary>Guías de remisión ({{ p.logistica.guias_despacho | length }})</summary>
+  <ol class="lista">
+    {% for guia in p.logistica.guias_despacho %}
+    <li>
+      <strong>{{ guia.id_guia }}</strong>{% if guia.fecha_traslado %} · {{ guia.fecha_traslado | fecha }}{% endif %}
+      · {{ 'Despacho completo' if guia.completo else 'Despacho parcial' }}
+      {% if guia.saldo_pendiente %}
+      <div>Saldo tras esta guía
+        <ul>{% for linea in guia.saldo_pendiente %}<li>{{ linea.producto }} · {{ linea.cantidad }}</li>{% endfor %}</ul>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</details>
+{% elif p.estado == 'ACEPTADO_PARCIAL' %}
+<p class="nota">Entregas parciales aceptadas. A la espera de la primera guía de Logística.</p>
+{% endif %}

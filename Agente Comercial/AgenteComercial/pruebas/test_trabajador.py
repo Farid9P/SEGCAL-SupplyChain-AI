@@ -458,7 +458,7 @@ class TestContactos(Trabajador):
     def test_contadores_de_la_lista(self):
         self.esc_descuento()
         fila = re.search(r"<tr><td><strong>Alimentos Andinos.*?</tr>", self.html_t("/trabajador/contactos"), re.S).group(0)
-        self.assertRegex(fila, r'<td class="der">1</td><td class="der">0</td><td class="der">1</td>')
+        self.assertRegex(fila, r'<td class="der">1</td><td class="der">0</td><td class="der">0</td><td class="der">1</td>')
 
 
 class TestStockPanel(Trabajador):
@@ -479,6 +479,7 @@ class TestStockPanel(Trabajador):
         self.assertEqual(self.t.get("/trabajador/stock?filtro=zzz").status_code, 200)
 
     def test_reponer(self):
+        self.app.config["COMERCIAL_REPOSICION_HABILITADA"] = True
         h = self.post_t("/trabajador/stock/reponer", sku="BOTA-PVC-41", cantidad="20")
         self.assertIn("Solicitud REP-0001 registrada como pendiente para Logística", h)
         self.assertIn("El inventario no se modificó", h)
@@ -488,12 +489,14 @@ class TestStockPanel(Trabajador):
         self.assertEqual((req["codigo"], req["estado"], req["cantidad"]), ("REP-0001", "SOLICITADA", 20))
 
     def test_reponer_con_datos_invalidos(self):
+        self.app.config["COMERCIAL_REPOSICION_HABILITADA"] = True
         for cant in ("0", "-5", "abc", "", "2.5", "1e3"):
             self.assertIn("cantidad entera mayor que cero", self.post_t("/trabajador/stock/reponer", sku="CASCO-B", cantidad=cant), cant)
         self.assertIn("no existe", self.post_t("/trabajador/stock/reponer", sku="NO-EXISTE", cantidad="5"))
         self.assertEqual(self.stock("CASCO-B"), (50, 0))
 
     def test_la_reposicion_queda_en_bitacora_con_el_trabajador(self):
+        self.app.config["COMERCIAL_REPOSICION_HABILITADA"] = True
         self.post_t("/trabajador/stock/reponer", sku="CASCO-B", cantidad="7")
         fila = self.sql("SELECT actor, resultado, detalle FROM bitacora WHERE accion='SOLICITAR_REPOSICION'")[0]
         self.assertEqual((fila["actor"], fila["resultado"]), (f"supervisor:{self.trab}", "SOLICITADA"))

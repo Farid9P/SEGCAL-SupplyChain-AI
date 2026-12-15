@@ -14,10 +14,9 @@ import time
 from datetime import datetime
 
 from .bitacora import registrar
-from .db import transaccion
-from .seguridad import hashear, verificar
+from .db import CORREO_CLIENTE_SQL, transaccion
+from .seguridad import EMAIL_RE, hashear, verificar
 
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _HASH_FALSO = hashear("clave-inexistente")   # para igualar el tiempo cuando el correo no existe
 
 
@@ -49,6 +48,25 @@ class LimitadorIntentos:
 def _texto(valor, minimo, maximo):
     v = valor.strip() if isinstance(valor, str) else ""
     return v if minimo <= len(v) <= maximo else None
+
+
+def correo_acceso_en_uso(conn, correo, usuario_id=None):
+    return conn.execute("""
+        SELECT 1 FROM usuarios u LEFT JOIN clientes c ON c.usuario_id=u.id
+        WHERE u.id<>COALESCE(?,0) AND
+            (u.email=? OR (u.activo=1 AND c.sintetico=1 AND c.correo_contacto=?))
+        LIMIT 1
+    """, (usuario_id, correo, correo)).fetchone() is not None
+
+
+def guardar_correo_cliente(conn, ficha, correo):
+    """Guarda el único correo de la ficha dentro de la transacción del llamador."""
+    if ficha["activo"] and not ficha["sintetico"]:
+        conn.execute("UPDATE usuarios SET email=? WHERE id=?", (correo, ficha["usuario_id"]))
+        conn.execute("UPDATE clientes SET correo_contacto='' WHERE id=?", (ficha["id"],))
+    else:
+        guardado = "" if ficha["activo"] and correo == ficha["correo_base"] else correo
+        conn.execute("UPDATE clientes SET correo_contacto=? WHERE id=?", (guardado, ficha["id"]))
 
 
 def validar_registro(datos):
@@ -95,7 +113,7 @@ def registrar_cliente(conn, datos, ahora=None):
         return {"ok": False, "errores": errores}
     try:
         with transaccion(conn):
-            if conn.execute("SELECT 1 FROM usuarios WHERE email=?", (limpio["email"],)).fetchone():
+            if correo_acceso_en_uso(conn, limpio["email"]):
                 raise sqlite3.IntegrityError("email duplicado")
             if conn.execute("SELECT 1 FROM clientes WHERE ruc=? AND es_visitante=0 LIMIT 1",
                             (limpio["ruc"],)).fetchone():
@@ -181,7 +199,7 @@ def guardar_datos_visitante(conn, cliente_id, datos, ahora=None):
 
 
 def actualizar_perfil_cliente(conn, usuario_id, datos, ahora=None):
-    """Actualiza únicamente datos comerciales del cliente autenticado; no cambia credenciales ni rol."""
+    """Actualiza la ficha del cliente autenticado y su correo de acceso."""
     ahora = ahora or datetime.now().replace(microsecond=0)
     limpio, errores = {}, {}
     for campo, mn, mx, msg in (("empresa", 2, 120, "Indica el nombre de la empresa."),
@@ -202,12 +220,20 @@ def actualizar_perfil_cliente(conn, usuario_id, datos, ahora=None):
     if not (digitos.isdigit() and 7 <= len(digitos) <= 15):
         errores["telefono"] = "Ingresa un teléfono válido (7 a 15 dígitos)."
     limpio["telefono"] = tel.strip()[:20]
+    correo = None
+    if "email" in datos:
+        correo = _texto(datos.get("email"), 1, 120)
+        if not correo or not EMAIL_RE.fullmatch(correo):
+            errores["email"] = "Ingresa un correo válido."
+        else:
+            correo = correo.lower()
     if errores:
         return {"ok": False, "errores": errores}
 
     with transaccion(conn):
         fila = conn.execute(
-            "SELECT c.id FROM usuarios u JOIN clientes c ON c.usuario_id=u.id "
+            "SELECT c.id,c.usuario_id,c.sintetico,u.activo,u.email AS correo_base "
+            "FROM usuarios u JOIN clientes c ON c.usuario_id=u.id "
             "WHERE u.id=? AND u.rol='cliente' AND u.activo=1", (usuario_id,)
         ).fetchone()
         if not fila:
@@ -215,13 +241,19 @@ def actualizar_perfil_cliente(conn, usuario_id, datos, ahora=None):
         if conn.execute("SELECT 1 FROM clientes WHERE ruc=? AND id<>? LIMIT 1",
                         (limpio["ruc"], fila["id"])).fetchone():
             return {"ok": False, "errores": {"ruc": "Ese RUC ya pertenece a otro contacto."}}
+        if correo and correo_acceso_en_uso(conn, correo, usuario_id):
+            return {"ok": False, "errores": {"email": "Ese correo ya está registrado en otra cuenta."}}
         conn.execute(
             "UPDATE clientes SET empresa=?, ruc=?, direccion=?, telefono=?, representante=? WHERE id=?",
             (limpio["empresa"], limpio["ruc"], limpio["direccion"], limpio["telefono"],
              limpio["representante"], fila["id"])
         )
+        campos = ["empresa", "ruc", "direccion", "telefono", "representante"]
+        if correo is not None:
+            guardar_correo_cliente(conn, fila, correo)
+            campos.append("correo")
         registrar(conn, f"cliente:{fila['id']}", "ACTUALIZAR_PERFIL_CLIENTE", f"cliente:{fila['id']}",
-                  "OK", {"campos": ["empresa", "ruc", "direccion", "telefono", "representante"]}, ahora)
+                  "OK", {"campos": campos}, ahora)
     return {"ok": True, "cliente_id": fila["id"]}
 
 
@@ -234,8 +266,9 @@ def autenticar(conn, email, password, limitador, ahora=None):
         with transaccion(conn):
             registrar(conn, "anonimo", "LOGIN", f"email:{email}", "BLOQUEADO", {}, ahora)
         return {"ok": False, "motivo": "BLOQUEADO"}
-    u = conn.execute("SELECT u.id, u.email, u.rol, u.activo, u.password_hash, c.id AS cliente_id FROM usuarios u"
-                     " LEFT JOIN clientes c ON c.usuario_id=u.id WHERE u.email=?", (email,)).fetchone()
+    u = conn.execute(f"SELECT u.id, {CORREO_CLIENTE_SQL} AS email, u.rol, u.activo, u.password_hash,"
+                     f" c.id AS cliente_id FROM usuarios u LEFT JOIN clientes c ON c.usuario_id=u.id"
+                     f" WHERE u.activo=1 AND ({CORREO_CLIENTE_SQL})=?", (email,)).fetchone()
     valido = verificar(password, u["password_hash"] if u else _HASH_FALSO)
     if not (u and valido and u["activo"] == 1):
         limitador.fallo(email)

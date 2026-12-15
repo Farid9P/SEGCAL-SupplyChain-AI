@@ -50,6 +50,7 @@ services:
       <<: *openai
       DATABASE_URL: postgresql://pc4:pc4_demo@db:5432/pc4
       FECHA_SIMULADA: "2026-12-11"
+      PC4_EXIGIR_PEDIDO_COMERCIAL: "1"
       WHATSAPP_MODO: simulado
       PYTHONPATH: "/integracion:/app"
     volumes:
@@ -73,6 +74,7 @@ services:
     environment:
       <<: *config-web
       PC4_PERFILES_DEMO: "1"
+      COTIZACIONES_CORREO_HABILITADO: ${COTIZACIONES_CORREO_HABILITADO:-0}
     ports:
       - "127.0.0.1:15000:5000"
     healthcheck:

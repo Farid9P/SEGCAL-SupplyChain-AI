@@ -74,6 +74,8 @@ a:hover { color: var(--verde-oscuro); }
 .contador { display: inline-grid; place-items: center; min-width: 21px; height: 21px; padding: 0 6px; border-radius: 999px; color: #3c3000; background: var(--amarillo); font-size: 11px; font-weight: 850; }
 .campana { position: relative; display: inline-grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--borde); border-radius: 50%; color: var(--verde); background: #fff; font-size: 18px; text-decoration: none; }
 .campana:hover, .campana:focus-visible { background: var(--verde-suave); }
+.ayuda-icono { display: inline-grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--borde); border-radius: 50%; background: var(--blanco); color: var(--verde-oscuro); font-size: 18px; font-weight: 850; text-decoration: none; }
+.ayuda-icono:hover, .ayuda-icono:focus-visible, .ayuda-icono[aria-current] { background: var(--amarillo); color: var(--verde-oscuro); }
 .campana .contador { position: absolute; top: -7px; right: -9px; min-width: 19px; height: 19px; padding: 0 4px; border: 2px solid #fff; font-size: 10px; }
 .titulo-acciones { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 17px; }
 .titulo-acciones h1, .titulo-acciones p { margin-bottom: 4px; }
@@ -98,6 +100,12 @@ p { margin-top: 0; }
 .angosta { width: min(100%, 440px); margin: 40px auto; }
 .angosta > h1 { text-align: center; }
 .angosta > h1::after { margin-right: auto; margin-left: auto; }
+.lista-perfiles { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.opcion-perfil { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px; border: 1px solid var(--borde); border-radius: 10px; }
+.opcion-perfil small { display: block; overflow-wrap: anywhere; }
+.opciones-copiloto { min-width: 0; margin: 0; padding: 8px 0; border: 0; }
+.opciones-copiloto legend { padding: 0; color: var(--verde-oscuro); font-weight: 700; }
+.accesos-manuales { margin-top: 16px; }
 .aviso-datos { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 22px; padding: 11px 14px; border: 1px solid #e4ce6a; border-radius: 12px; color: #514511; background: var(--amarillo-suave); font-size: 13px; }
 .aviso-empresa { border-color: #b8d8bd; color: #225333; background: var(--verde-suave); }
 .aviso-icono { flex: 0 0 22px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: #3d3300; background: var(--amarillo); font-size: 12px; font-weight: 900; }

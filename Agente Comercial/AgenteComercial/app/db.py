@@ -1,9 +1,19 @@
 """SQLite: conexión, transacciones y esquema."""
 import contextlib
+import json
 import sqlite3
 import uuid
+from collections import Counter
 
 from . import config
+from .seguridad import EMAIL_RE
+
+# Las cuentas comunes usan usuarios.email. Las fichas sin acceso guardan un contacto
+# y los perfiles demo conservan su identificador interno para el panel de PC4.
+CORREO_CLIENTE_SQL = """CASE
+    WHEN u.activo=0 THEN COALESCE(c.correo_contacto,'')
+    WHEN c.sintetico=1 THEN COALESCE(NULLIF(c.correo_contacto,''),u.email)
+    ELSE u.email END"""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS usuarios (
@@ -99,10 +109,38 @@ CREATE TABLE IF NOT EXISTS pedidos (
     entrega_json TEXT NOT NULL DEFAULT '{}',
     alternativa_tipo TEXT NOT NULL DEFAULT '' CHECK (alternativa_tipo IN ('','PARCIAL','ESPERA')),
     alternativas_rechazadas INTEGER NOT NULL DEFAULT 0 CHECK (alternativas_rechazadas >= 0),
+    fecha_limite_inicial TEXT,
+    fecha_entrega_real TEXT,
     creado TEXT NOT NULL,
     actualizado TEXT NOT NULL,
     UNIQUE (cliente_id, oc_ref)
 );
+CREATE TABLE IF NOT EXISTS despachos_logistica (
+    id INTEGER PRIMARY KEY,
+    pedido_id INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
+    id_guia TEXT NOT NULL,
+    fecha_traslado TEXT,
+    completo INTEGER NOT NULL CHECK (completo IN (0,1)),
+    saldo_pendiente TEXT NOT NULL,
+    UNIQUE (pedido_id, id_guia)
+);
+CREATE TABLE IF NOT EXISTS envios_correo (
+    id INTEGER PRIMARY KEY,
+    cotizacion_id INTEGER REFERENCES cotizaciones(id) ON DELETE CASCADE,
+    pedido_id INTEGER REFERENCES pedidos(id) ON DELETE CASCADE,
+    destinatario TEXT NOT NULL,
+    evento TEXT NOT NULL,
+    detalle TEXT NOT NULL DEFAULT '{}',
+    estado TEXT NOT NULL CHECK (estado IN ('PENDIENTE','ENVIANDO','ENVIADO','NO_ENVIADO','SIN_CONFIRMACION','OMITIDO')),
+    intentos INTEGER NOT NULL DEFAULT 0,
+    actualizado TEXT NOT NULL,
+    proximo_intento TEXT,
+    CHECK ((cotizacion_id IS NOT NULL) != (pedido_id IS NOT NULL)),
+    UNIQUE (cotizacion_id, destinatario)
+);
+CREATE INDEX IF NOT EXISTS idx_envios_correo_pedido ON envios_correo(pedido_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_envios_correo_pendientes ON envios_correo(proximo_intento)
+    WHERE proximo_intento IS NOT NULL;
 CREATE TABLE IF NOT EXISTS entregas_por_confirmar (
     id INTEGER PRIMARY KEY,
     cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
@@ -135,6 +173,19 @@ CREATE INDEX IF NOT EXISTS idx_entrega_pedido_historial
     ON historial_estimaciones_entrega(pedido_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_entrega_cliente_historial
     ON historial_estimaciones_entrega(cliente_id, id DESC);
+CREATE TABLE IF NOT EXISTS historial_entregas_logistica (
+    id INTEGER PRIMARY KEY,
+    evento_id TEXT UNIQUE,
+    pedido_id INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
+    tipo TEXT NOT NULL CHECK (tipo IN ('REPROGRAMACION','ENTREGA_REAL')),
+    fecha_entrega_estimada TEXT,
+    fecha_entrega_real TEXT,
+    motivo TEXT NOT NULL DEFAULT '',
+    fuente TEXT NOT NULL CHECK (fuente IN ('LOGISTICA','ORQUESTADOR')),
+    recibido_en TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_historial_entrega_logistica_pedido
+    ON historial_entregas_logistica(pedido_id, id DESC);
 CREATE TABLE IF NOT EXISTS pedido_items (
     id INTEGER PRIMARY KEY,
     pedido_id INTEGER NOT NULL REFERENCES pedidos(id),
@@ -285,10 +336,24 @@ CREATE TABLE IF NOT EXISTS mensajes_chat_asesor_selector (
 );
 CREATE INDEX IF NOT EXISTS idx_chat_asesor_selector_historial
     ON mensajes_chat_asesor_selector(asesor_id, id DESC);
+CREATE TABLE IF NOT EXISTS supervisor_chat_estado (
+    supervisor_id INTEGER PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+    estado TEXT NOT NULL DEFAULT 'MENU',
+    datos TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS mensajes_chat_supervisor (
+    id INTEGER PRIMARY KEY,
+    supervisor_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    rol TEXT NOT NULL CHECK (rol IN ('supervisor','bot')),
+    texto TEXT NOT NULL,
+    fecha TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_supervisor_historial
+    ON mensajes_chat_supervisor(supervisor_id, id DESC);
 CREATE TABLE IF NOT EXISTS documentos_pdf (
     id INTEGER PRIMARY KEY,
     cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
-    tipo TEXT NOT NULL CHECK (tipo IN ('OT_CLIENTE','COTIZACION')),
+    tipo TEXT NOT NULL CHECK (tipo IN ('OC_CLIENTE','COTIZACION')),
     nombre_original TEXT NOT NULL,
     clave_archivo TEXT NOT NULL UNIQUE,
     tamano INTEGER NOT NULL CHECK (tamano > 0),
@@ -340,8 +405,96 @@ def transaccion(conn):
         raise
 
 
+def _consolidar_correos_clientes(conn):
+    with transaccion(conn):
+        aplicada = conn.execute(
+            "INSERT OR IGNORE INTO migraciones_aplicadas(version,aplicado_en) VALUES (?,datetime('now'))",
+            ("correo_unico_cliente_v1",)).rowcount
+        if not aplicada:
+            return
+        filas = list(conn.execute("""
+            SELECT c.id,c.usuario_id,c.sintetico,u.email,c.correo_contacto
+            FROM clientes c JOIN usuarios u ON u.id=c.usuario_id
+            WHERE u.activo=1 AND c.correo_contacto<>''
+        """))
+        reservados = {r["email"].lower() for r in conn.execute("SELECT email FROM usuarios")}
+        contactos = Counter(r["correo_contacto"].strip().lower() for r in filas)
+        conservados = []
+        for fila in filas:
+            correo = fila["correo_contacto"].strip().lower()
+            if correo == fila["email"].lower():
+                conn.execute("UPDATE clientes SET correo_contacto='' WHERE id=?", (fila["id"],))
+                continue
+            if len(correo) > 120 or not EMAIL_RE.fullmatch(correo) or correo in reservados or contactos[correo] > 1:
+                conservados.append(fila["id"])
+                conn.execute("UPDATE clientes SET correo_contacto='' WHERE id=?", (fila["id"],))
+                continue
+            if fila["sintetico"]:
+                conn.execute("UPDATE clientes SET correo_contacto=? WHERE id=?", (correo, fila["id"]))
+            else:
+                # Conservar el acceso actual y la dirección anterior para revisión.
+                conservados.append(fila["id"])
+        if conservados:
+            conn.execute("""
+                INSERT INTO bitacora(fecha,actor,accion,objeto,resultado,detalle)
+                VALUES (datetime('now'),'sistema','CONSOLIDAR_CORREO','clientes','CORREO_DE_ACCESO_CONSERVADO',?)
+            """, (json.dumps({"cliente_ids": conservados}),))
+
+
 def inicializar(conn):
     conn.executescript(SCHEMA)
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='envios_cotizacion_correo'").fetchone():
+        with transaccion(conn):
+            nueva = conn.execute(
+                "INSERT OR IGNORE INTO migraciones_aplicadas(version,aplicado_en) VALUES (?,datetime('now'))",
+                ("cola_correo_documentos_v1",)).rowcount
+            if nueva:
+                conn.execute("""
+                    INSERT OR IGNORE INTO envios_correo
+                        (cotizacion_id,destinatario,evento,estado,intentos,actualizado)
+                    SELECT e.cotizacion_id,e.destinatario,'COTIZACION',e.estado,1,e.actualizado
+                    FROM envios_cotizacion_correo e JOIN cotizaciones c ON c.id=e.cotizacion_id
+                """)
+    sql_documentos = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='documentos_pdf'").fetchone()["sql"]
+    if "'OT_CLIENTE'" in (sql_documentos or "") and "'OC_CLIENTE'" not in (sql_documentos or ""):
+        conn.execute("PRAGMA foreign_keys=OFF")
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("ALTER TABLE documentos_pdf RENAME TO documentos_pdf_anterior")
+            conn.execute("""CREATE TABLE documentos_pdf (
+                id INTEGER PRIMARY KEY,
+                cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
+                tipo TEXT NOT NULL CHECK (tipo IN ('OC_CLIENTE','COTIZACION')),
+                nombre_original TEXT NOT NULL,
+                clave_archivo TEXT NOT NULL UNIQUE,
+                tamano INTEGER NOT NULL CHECK (tamano > 0),
+                sha256 TEXT NOT NULL,
+                resumen TEXT NOT NULL DEFAULT '{}',
+                cotizacion_id INTEGER REFERENCES cotizaciones(id) ON DELETE SET NULL,
+                pedido_id INTEGER REFERENCES pedidos(id) ON DELETE SET NULL,
+                subido_por_rol TEXT NOT NULL CHECK (subido_por_rol IN ('visitante','cliente','asesor','supervisor')),
+                usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+                creado TEXT NOT NULL)""")
+            conn.execute("""INSERT INTO documentos_pdf
+                (id,cliente_id,tipo,nombre_original,clave_archivo,tamano,sha256,resumen,cotizacion_id,
+                 pedido_id,subido_por_rol,usuario_id,creado)
+                SELECT id,cliente_id,CASE tipo WHEN 'OT_CLIENTE' THEN 'OC_CLIENTE' ELSE tipo END,
+                       nombre_original,clave_archivo,tamano,sha256,replace(resumen,'OT_CLIENTE','OC_CLIENTE'),
+                       cotizacion_id,pedido_id,subido_por_rol,usuario_id,creado
+                FROM documentos_pdf_anterior""")
+            conn.execute("DROP TABLE documentos_pdf_anterior")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_documentos_pdf_cliente_fecha "
+                         "ON documentos_pdf(cliente_id,creado DESC,id DESC)")
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.execute("PRAGMA foreign_keys=ON")
+    elif "'OT_CLIENTE'" in (sql_documentos or ""):
+        conn.execute("UPDATE documentos_pdf SET tipo='OC_CLIENTE' WHERE tipo='OT_CLIENTE'")
+        conn.execute("UPDATE documentos_pdf SET resumen=replace(resumen,'OT_CLIENTE','OC_CLIENTE')")
     # Migra el antiguo rol operativo a supervisor sin perder IDs ni registros asociados.
     sql_usuarios = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='usuarios'").fetchone()["sql"]
     if "'trabajador'" in (sql_usuarios or ""):
@@ -370,10 +523,12 @@ def inicializar(conn):
         ("es_visitante", "INTEGER NOT NULL DEFAULT 0 CHECK (es_visitante IN (0,1))"),
         ("acepta_contacto", "INTEGER NOT NULL DEFAULT 0 CHECK (acepta_contacto IN (0,1))"),
         ("consentimiento_en", "TEXT"),
+        ("sintetico", "INTEGER NOT NULL DEFAULT 0"),
         ("archivado", "INTEGER NOT NULL DEFAULT 0 CHECK (archivado IN (0,1))"),
     ):
         if nombre not in columnas:
             conn.execute(f"ALTER TABLE clientes ADD COLUMN {nombre} {definicion}")
+    _consolidar_correos_clientes(conn)
 
     # Fase 3: archivar cotizaciones anteriores cuando el cliente confirma una seleccionada.
     sql_cotizaciones = conn.execute(
@@ -411,9 +566,23 @@ def inicializar(conn):
         ("entrega_json", "TEXT NOT NULL DEFAULT '{}'"),
         ("alternativa_tipo", "TEXT NOT NULL DEFAULT '' CHECK (alternativa_tipo IN ('','PARCIAL','ESPERA'))"),
         ("alternativas_rechazadas", "INTEGER NOT NULL DEFAULT 0 CHECK (alternativas_rechazadas >= 0)"),
+        ("fecha_limite_inicial", "TEXT"),
+        ("fecha_entrega_real", "TEXT"),
+        ("ruc_compromiso", "TEXT"),
+        ("cliente_compromiso", "TEXT"),
     ):
         if nombre not in columnas_pedidos:
             conn.execute(f"ALTER TABLE pedidos ADD COLUMN {nombre} {definicion}")
+
+    with transaccion(conn):
+        version = "pc4_identidad_del_pedido_v1"
+        aplicada = conn.execute("INSERT OR IGNORE INTO migraciones_aplicadas(version,aplicado_en) VALUES (?,datetime('now'))",
+                               (version,)).rowcount
+        if aplicada:
+            conn.execute("""UPDATE pedidos SET
+                ruc_compromiso=(SELECT c.ruc FROM clientes c WHERE c.id=pedidos.cliente_id),
+                cliente_compromiso=(SELECT c.empresa FROM clientes c WHERE c.id=pedidos.cliente_id)
+                WHERE ruc_compromiso IS NULL AND cliente_compromiso IS NULL""")
 
     columnas_integracion = {r["name"] for r in conn.execute("PRAGMA table_info(integraciones_logistica)").fetchall()}
     if "evento_id" not in columnas_integracion:

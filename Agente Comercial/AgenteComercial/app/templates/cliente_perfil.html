@@ -4,7 +4,7 @@
 <p class="migas"><a href="{{ url_for('cliente_inicio') }}">← Inicio</a></p>
 <section class="tarjeta">
   <h1>Mi cuenta de cliente</h1>
-  <p class="nota">Estos datos se asocian a tus cotizaciones y pedidos. El correo de acceso no se modifica desde aquí.</p>
+  <p class="nota">Esta ficha se usa para tus cotizaciones y pedidos.</p>
   <form method="post" novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="rejilla">
@@ -14,8 +14,10 @@
         {% if errores.get(nombre) %}<span class="error">{{ errores[nombre] }}</span>{% endif %}
       </label>
       {% endfor %}
-      <label>Correo de acceso
-        <input type="email" value="{{ email }}" disabled>
+      <label>Correo electrónico
+        <input type="email" name="email" value="{{ v.get('email', '') }}" autocomplete="email" maxlength="120" required>
+        {% if errores.get('email') %}<span class="error">{{ errores['email'] }}</span>{% endif %}
+        <small>Se usa para iniciar sesión y recibir los documentos.</small>
       </label>
     </div>
     <button class="primario" type="submit">Guardar cambios</button>

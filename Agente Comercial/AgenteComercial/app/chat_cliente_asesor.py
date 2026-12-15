@@ -5,6 +5,7 @@ Estos mensajes no se envían a OpenAI ni se mezclan con el historial del copilot
 from datetime import datetime
 
 from .bitacora import registrar
+from .db import CORREO_CLIENTE_SQL
 
 MAX_TEXTO = 1000
 MAX_HISTORIAL = 100
@@ -12,7 +13,7 @@ MAX_HISTORIAL = 100
 
 def cliente_con_portal(conn, cliente_id):
     fila = conn.execute(
-        "SELECT c.id,c.empresa,c.representante,c.archivado,u.id AS usuario_id,u.email "
+        f"SELECT c.id,c.empresa,c.representante,c.archivado,u.id AS usuario_id,{CORREO_CLIENTE_SQL} AS email "
         "FROM clientes c JOIN usuarios u ON u.id=c.usuario_id "
         "WHERE c.id=? AND c.es_visitante=0 AND u.rol='cliente' AND u.activo=1",
         (cliente_id,),
@@ -76,14 +77,14 @@ def hilos_asesor(conn, q="", limite=100):
     q = (q or "").strip()[:60]
     patron = f"%{q}%"
     filas = conn.execute(
-        """SELECT c.id AS cliente_id,c.empresa,c.representante,u.email,MAX(m.fecha) AS ultima,
+        f"""SELECT c.id AS cliente_id,c.empresa,c.representante,{CORREO_CLIENTE_SQL} AS email,MAX(m.fecha) AS ultima,
                   COUNT(m.id) AS total,
                   SUM(CASE WHEN m.autor_rol='cliente' AND m.leido=0 THEN 1 ELSE 0 END) AS sin_leer
            FROM mensajes_cliente_asesor m JOIN clientes c ON c.id=m.cliente_id
            JOIN usuarios u ON u.id=c.usuario_id
            WHERE u.rol='cliente' AND u.activo=1 AND c.es_visitante=0
-             AND (?='' OR c.empresa LIKE ? OR c.representante LIKE ? OR u.email LIKE ?)
-           GROUP BY c.id,c.empresa,c.representante,u.email
+             AND (?='' OR c.empresa LIKE ? OR c.representante LIKE ? OR ({CORREO_CLIENTE_SQL}) LIKE ?)
+           GROUP BY c.id,c.empresa,c.representante,email
            ORDER BY MAX(m.fecha) DESC,c.id DESC LIMIT ?""",
         (q, patron, patron, patron, limite),
     ).fetchall()

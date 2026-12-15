@@ -40,6 +40,32 @@ class PruebasChatOpenAI(TestCase):
             with self.subTest(nombre=nombre, argumentos=argumentos):
                 self.assertIn("error", chat_openai.consultar({"name": nombre, "arguments": argumentos}, funciones))
 
+    def test_pregunta_por_guia_usa_oc_y_da_respuesta_sin_llamar_a_openai(self):
+        api = Mock(side_effect=AssertionError("no hacer una llamada externa para un folio inequívoco"))
+        resultado = {"titulo": "Pedido", "resumen": {"Estado": "Despachado"},
+                     "tablas": [{"titulo": "Guías", "filas": [["GR-DEMO-01", "Salida confirmada"]]}]}
+        with patch.object(chat_openai.herramientas, "consultar_pedido", return_value=resultado) as consultar:
+            respuesta = chat_openai.chat("¿Qué guía se registró para la OC 910101?", [], api)
+        self.assertIn("GR-DEMO-01 (Salida confirmada)", respuesta["respuesta"])
+        consultar.assert_called_once_with("910101")
+        api.assert_not_called()
+
+    def test_consulta_natural_de_stock_y_alternativa_si_el_proveedor_falla(self):
+        api = Mock(side_effect=ErrorOpenAI("red", "No se pudo conectar."))
+        with patch.object(chat_openai.herramientas, "consultar_producto",
+                          return_value={"titulo": "Stock encontrado"}) as consulta:
+            self.assertIn("Stock encontrado", chat_openai.chat("¿Cuánto stock hay de GNL26-T8?", [], api)["respuesta"])
+        consulta.assert_called_once_with("GNL26-T8")
+        api.assert_not_called()
+        self.assertIn("abre Pedidos y entregas", chat_openai.chat("¿Me ayudas?", [], api))
+
+    def test_responde_quien_recibe_el_pedido(self):
+        api = Mock(side_effect=AssertionError("la ficha local contiene el receptor"))
+        datos = {"resumen": {"Estado": "Pendiente", "Recibe": "Almacén"}, "titulo": "Pedido PED-0001"}
+        with patch.object(chat_openai.herramientas, "consultar_pedido", return_value=datos):
+            r = chat_openai.chat("¿Quién recibe el pedido PED-0001?", [], api)
+        self.assertEqual(r["respuesta"], "Recibe: Almacén")
+
     def test_oc_y_guia_mantienen_referencia_y_revision(self):
         item = {"id_producto": "SKU-01", "descripcion": "Guante M", "cantidad": 10,
                 "unidad": "PAR", "precio_unitario": 25, "campos_dudosos": ["precio_unitario"]}

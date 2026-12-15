@@ -10,6 +10,7 @@ from io import BytesIO, StringIO
 from pathlib import Path
 from threading import Lock
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from flask import Flask, Response, abort, flash, redirect, render_template, request, session, url_for
@@ -151,11 +152,9 @@ def registrar_caso(conn, caso, precio_anterior):
     raise RuntimeError(motor.MENSAJES_ENTREGA.get(motivo, f"Comercial devolvió {motivo}."))
 
 
-def despachar(conn, caso, cliente, codigo):
-    orden, _, guia = CASOS[caso]
+def despachar(conn, caso, codigo):
+    guia = CASOS[caso][2]
     url = config.SIE_LOGISTICA_URL
-    detalle = [{"id_producto": SKU, "descripcion": DESCRIPCION, "cantidad": CANTIDAD,
-                "unidad": "PAR", "precio": 23}]
     logistica = logistica_directa.ClienteLogistica(url=url, mapa_path=config.SIE_LOGISTICA_MAPA_PATH)
     logistica_directa.sincronizar_pendientes(conn, logistica)
     envio = conn.execute("""SELECT i.estado FROM integraciones_logistica i JOIN pedidos p
@@ -163,11 +162,24 @@ def despachar(conn, caso, cliente, codigo):
                          (codigo,)).fetchone()
     if not envio or envio["estado"] != "ENVIADO":
         raise RuntimeError("Comercial aún no completó el envío a Logística. Reintenta en 30 segundos.")
-    if consultar(url, "/api/guias/" + guia, permitir_404=True) is None:
-        consultar(url, "/api/pdf/confirmar", {"datos": {
-            "tipo": "guia", "id_orden": orden, "id_guia": guia, "fecha_traslado": FECHA,
-            "cliente_ruc": cliente["ruc"], "cliente_nombre": cliente["empresa"], "items": detalle,
-            "placa": "PC4-DEMO", "conductor": "Transportista de prueba"}})
+    consulta_orden = "?" + urlencode({"oc": codigo})
+    estado = consultar(url, "/api/despacho/estado" + consulta_orden)
+    if estado["guias_despachadas"]:
+        return
+    pendiente = estado["guia_pendiente"]
+    if pendiente and pendiente != guia:
+        raise RuntimeError("Logística tiene una guía pendiente para el pedido. Confirma la salida desde Logística.")
+    if not pendiente:
+        consultar(url, "/api/despacho/despachar", {"oc": codigo})
+        formulario = consultar(url, "/api/despacho/formulario" + consulta_orden)
+        consultar(url, "/api/despacho/guia", {
+            **formulario, "oc": codigo, "id_guia": guia, "fecha_traslado": FECHA,
+            "punto_partida": "Almacén SEGCAL de prueba", "ubigeo_partida": "150101", "ubigeo_llegada": "150101",
+            "peso_bruto": "3", "placa": "PC4-DEMO", "conductor": "Transportista de prueba",
+            "conductor_dni": "00000000", "licencia": "DEMO-PC4",
+            "cantidades": {str(item["linea"]): item["saldo"] for item in formulario["items"]},
+        })
+    consultar(url, "/api/despacho/despachado", {"oc": codigo, "id_guia": guia, "fecha": FECHA})
 
 
 @app.get("/api/estado")
@@ -213,9 +225,9 @@ def ejecutar(caso):
     precio_anterior = caso == "excepcion" and request.form.get("accion") != "corregir"
     try:
         with LOCK, closing(db.conectar()) as conn:
-            cliente, codigo = registrar_caso(conn, caso, precio_anterior)
+            _, codigo = registrar_caso(conn, caso, precio_anterior)
             if codigo:
-                despachar(conn, caso, cliente, codigo)
+                despachar(conn, caso, codigo)
                 expediente = consultar(os.environ.get("SIE_PC4_ORQUESTADOR_URL", "http://127.0.0.1:5011"),
                                        "/api/pc4/expedientes/" + CASOS[caso][0],
                                        token=os.environ.get("SIE_ORQUESTADOR_TOKEN"))

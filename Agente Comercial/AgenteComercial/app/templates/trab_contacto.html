@@ -6,9 +6,11 @@
 <section class="tarjeta"><dl class="datos">
   <dt>RUC</dt><dd>{{ c.ruc }}</dd><dt>Dirección</dt><dd>{{ c.direccion }}</dd>
   <dt>Teléfono</dt><dd>{{ c.telefono }}</dd><dt>Representante</dt><dd>{{ c.representante }}</dd>
-  <dt>{{ 'Correo de contacto' if c.es_visitante else 'Correo de acceso' }}</dt><dd>{{ c.email }}</dd>
+  <dt>Correo electrónico</dt><dd>{{ c.email or 'Sin correo registrado' }}</dd>
   {% if c.es_visitante %}<dt>Tipo de atención</dt><dd>Visitante · datos aceptados en el chatbot</dd>{% endif %}
-</dl></section>
+</dl><p><a class="secundario enlace-boton" href="{{ url_for('asesor_editar_contacto', cliente_id=c.id) }}">Editar contacto</a></p></section>
+
+{% with cliente=c %}{% include "contacto_kpis.html" %}{% endwith %}
 
 <section class="tarjeta">
   <h2>Revisión de datos legales</h2>
@@ -26,14 +28,14 @@
   <form method="post" action="{{ url_for('trab_cargar_documento', cli_id=c.id) }}" enctype="multipart/form-data" class="pdf-contacto" data-typing="true">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Tipo de documento
-      <select name="tipo_documento" required><option value="">Selecciona el tipo</option><option value="OT_CLIENTE">OT del cliente</option><option value="COTIZACION">Cotización de referencia</option></select>
+      <select name="tipo_documento" required><option value="">Selecciona el tipo</option><option value="OC_CLIENTE">OC del cliente</option><option value="COTIZACION">Cotización de referencia</option></select>
     </label>
     <label>Adjunta un PDF digital<input type="file" name="documento_pdf" accept="application/pdf,.pdf" required></label>
     <button type="submit" class="secundario">Adjuntar al expediente</button>
     <small>Hasta 2 MB y 6 páginas. Se procesa localmente y no se envía a OpenAI; los PDF escaneados requieren transcripción.</small>
   </form>
   {% if archivos_pdf %}<ul class="lista">{% for archivo in archivos_pdf %}
-    <li><a href="{{ url_for('descargar_archivo_pdf', archivo_id=archivo.id) }}">{{ archivo.nombre_original }}</a> · {{ 'OT del cliente' if archivo.tipo == 'OT_CLIENTE' else 'Cotización de referencia' }} · {{ archivo.creado | fecha }}</li>
+    <li><a href="{{ url_for('descargar_archivo_pdf', archivo_id=archivo.id) }}">{{ archivo.nombre_original }}</a> · {{ 'OC del cliente' if archivo.tipo == 'OC_CLIENTE' else 'Cotización de referencia' }} · {{ archivo.creado | fecha }}</li>
   {% endfor %}</ul>{% else %}<p>Esta cuenta aún no tiene documentos adjuntos.</p>{% endif %}
 </section>
 

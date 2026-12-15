@@ -108,6 +108,18 @@ CREATE TABLE IF NOT EXISTS alertas (
 );
 CREATE INDEX IF NOT EXISTS ix_alertas_ref ON alertas (tipo, referencia, id DESC);
 
+ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS por_despachar BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE guias ADD COLUMN IF NOT EXISTS despachada BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE guias ADD COLUMN IF NOT EXISTS traslado JSONB NOT NULL DEFAULT '{}';
+CREATE UNIQUE INDEX IF NOT EXISTS ix_guia_pendiente_por_orden ON guias (id_orden) WHERE NOT despachada;
+CREATE TABLE IF NOT EXISTS guias_anuladas (
+    id_guia TEXT PRIMARY KEY,
+    id_orden TEXT NOT NULL,
+    anulada_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE compras_proveedor ADD COLUMN IF NOT EXISTS id_orden TEXT REFERENCES pedidos(id_orden) ON DELETE SET NULL;
+ALTER TABLE compras_proveedor ADD COLUMN IF NOT EXISTS referencia_operacion TEXT UNIQUE;
+
 CREATE TABLE IF NOT EXISTS destinatarios (
     id       SERIAL PRIMARY KEY,
     nombre   TEXT NOT NULL,

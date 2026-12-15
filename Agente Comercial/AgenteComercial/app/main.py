@@ -22,11 +22,12 @@ from urllib.parse import urlencode
 
 from flask import (Flask, Response, abort, flash, g, redirect, render_template, request, send_file, session, url_for)
 
-from . import chat_cliente_asesor, chat_reglas, chat_selector_asesor, config, contactos as gestion_contactos, documentos_pdf, generador_pdf, ia, integraciones, inventario as inventario_hibrido, limpieza_demo, logistica_directa, motor_reglas as mr, notificaciones, notificaciones_internas, orquestador, panel, pdf_contacto, solicitudes, textos
+from . import chat_cliente_asesor, chat_reglas, chat_selector_asesor, chat_supervisor, config, consultas_chat, contactos as gestion_contactos, documentos_pdf, generador_pdf, ia, integraciones, inventario as inventario_hibrido, limpieza_demo, logistica_directa, motor_reglas as mr, notificaciones, notificaciones_internas, orquestador, panel, pdf_contacto, solicitudes, textos
+from . import correo_cotizaciones
 from .auth import (LimitadorIntentos, autenticar, actualizar_perfil_cliente, crear_cliente_visitante,
                    registrar_cliente)
 from .bitacora import registrar
-from .db import conectar, inicializar, transaccion
+from .db import CORREO_CLIENTE_SQL, conectar, inicializar, transaccion
 from .seed import ASESOR_EMAIL, TRABAJADOR_EMAIL, ampliar_catalogo_demo, asegurar_cuentas_internas, sembrar
 
 HOME = {"cliente": "cliente_inicio", "asesor": "asesor_copiloto", "supervisor": "trabajador_inicio"}
@@ -60,11 +61,14 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         FLUJOS_ACTIVOS=modo_flujos,
         PERFILES_DEMO=(os.getenv("PC4_PERFILES_DEMO") == "1"
                        and config.MODO_DATOS in ("demo", "demo_completo", "logistica_demo")),
+        COMERCIAL_REPOSICION_HABILITADA=(False if testing else config.COMERCIAL_REPOSICION_HABILITADA),
     )
     ruta_db = str(app.config["DB_PATH"])
     directorio_datos = Path(app.instance_path) if ruta_db == ":memory:" else Path(ruta_db).resolve().parent
     app.config["DOCUMENTOS_PDF_DIR"] = str(directorio_datos / "documentos_pdf")
     app.extensions["limitador"] = LimitadorIntentos()
+    enviador_correo = correo_cotizaciones.EnviadorSMTP(os.environ, testing)
+    app.extensions["correo_cotizaciones"] = enviador_correo
     cliente_logistica = logistica_directa.ClienteLogistica(
         url="" if testing else config.SIE_LOGISTICA_URL,
         timeout=config.SIE_LOGISTICA_TIMEOUT,
@@ -93,12 +97,62 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         return [dict(f) | {"stock_logistica": stock_por_sku.get(str(f["sku"]).upper(), no_disponible)}
                 for f in filas]
 
+    def actualizar_logistica_pedido(pedido, actor):
+        pedido_id = pedido.get("pedido_id", pedido.get("id"))
+        pedido_normalizado = dict(pedido) | {"pedido_id": pedido_id}
+        id_orden = logistica_directa.id_orden_logistica(g.db, pedido_id)
+        señal = agentes_integrados.logistica(pedido_id, pedido.get("codigo", ""), id_orden)
+        resultado = integraciones.registrar_estado_logistico(g.db, pedido_normalizado, señal, actor)
+        agentes_integrados.confirmar_evento_logistico(resultado)
+        resultado["guias_despacho"] = integraciones.listar_guias_despacho(g.db, pedido_id)
+        if id_orden and cliente_logistica.habilitado:
+            try:
+                eventos = cliente_logistica.eventos_entrega(id_orden)
+            except Exception:  # noqa: BLE001 - la lectura de fechas es opcional y se reintenta luego
+                eventos = []
+            for evento in eventos:
+                procesado = integraciones.registrar_evento_entrega_logistica(
+                    g.db, pedido_normalizado, evento, actor, id_orden_esperada=id_orden)
+                if not procesado.get("ok"):
+                    continue
+                cliente_logistica.confirmar_evento(evento.get("id_evento"))
+                if procesado.get("tipo") == "ENTREGA_REAL":
+                    resultado["estado"] = "ENTREGADO"
+                    resultado["fuente"] = "LOGISTICA"
+                    resultado["fecha_entrega_real"] = procesado["fecha_entrega_real"]
+        reprogramacion = g.db.execute("""
+            SELECT fecha_entrega_estimada FROM historial_entregas_logistica
+            WHERE pedido_id=? AND tipo='REPROGRAMACION' ORDER BY id DESC LIMIT 1
+        """, (pedido_id,)).fetchone()
+        if reprogramacion:
+            resultado["fecha_entrega_estimada"] = reprogramacion["fecha_entrega_estimada"]
+        if pedido.get("cliente_id"):
+            pedido["estimacion_entrega"] = mr.estimacion_entrega(
+                g.db, "PEDIDO", pedido_id, pedido["cliente_id"])
+        fechas = g.db.execute("SELECT fecha_limite_inicial,fecha_entrega_real FROM pedidos WHERE id=?",
+                              (pedido_id,)).fetchone()
+        if fechas:
+            pedido["fecha_limite_inicial"] = fechas["fecha_limite_inicial"]
+            pedido["fecha_entrega_real"] = fechas["fecha_entrega_real"]
+        return resultado
+
+    def actualizar_logistica_cliente(cliente_id, actor):
+        if testing:
+            return
+        for pedido in mr.listar_pedidos(g.db, cliente_id):
+            if pedido["estado"] in ("ACEPTADO", "ACEPTADO_PARCIAL"):
+                actualizar_logistica_pedido(pedido, actor)
+
     @app.after_request
     def sincronizar_con_logistica(response):
         if (not testing and request.endpoint != "pedido_para_finanzas"
                 and cliente_logistica.habilitado and getattr(g, "db", None) is not None):
             logistica_directa.sincronizar_pendientes(g.db, cliente_logistica)
         return response
+
+    def orientar_consulta(texto, rol):
+        clave = config.OPENAI_API_KEY if not testing and config.MODO_IA != "reglas" and not chat_reglas._parece_dato_personal(texto) else ""
+        return consultas_chat.orientar(texto, rol, clave, config.OPENAI_CHAT_MODEL)
 
     def procesar_comercial(*args, **kwargs):
         kwargs["inventario"] = inventario
@@ -173,7 +227,7 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
             return True
         motivos = {
             "EXTENSION_INVALIDA": "Adjunta un archivo con extensión PDF.",
-            "TIPO_INVALIDO": "Selecciona si el archivo es una cotización o una OT del cliente.",
+            "TIPO_INVALIDO": "Selecciona si el archivo es una cotización o una OC del cliente.",
             "FORMATO_INVALIDO": "El archivo no tiene un formato PDF válido.",
             "PDF_PROTEGIDO": "El PDF está protegido con contraseña. Guarda una copia sin contraseña y vuelve a adjuntarla.",
             "DEMASIADAS_PAGINAS": "El PDF supera el máximo de 6 páginas.",
@@ -240,6 +294,8 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
     limpieza_demo.aplicar_limpieza_ejemplos(conn)
     limpieza_demo.aplicar_limpieza_chat_selector(conn)
     conn.close()
+    if enviador_correo.habilitado:
+        correo_cotizaciones.iniciar_despachador(app.config["DB_PATH"], enviador_correo)
 
     # ------------------------------------------------------------ ciclo de petición
     def flujo_clientes_activo():
@@ -261,16 +317,39 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
     def asesor_solo_mensajes():
         return flujo_clientes_activo() and not flujo_asesor_activo()
 
+    def perfiles_guardados():
+        return session.get("perfiles_cliente_demo", []) if app.config["PERFILES_DEMO"] else []
+
+    def guardar_perfil_cliente(usuario_id):
+        if app.config["PERFILES_DEMO"]:
+            perfiles = [uid for uid in perfiles_guardados() if uid != usuario_id]
+            session["perfiles_cliente_demo"] = (perfiles + [usuario_id])[-8:]
+            session.permanent = True
+
+    def renovar_sesion_demo():
+        # Las cuentas registradas se recuerdan en la cookie firmada de este navegador.
+        # La identidad activa y el token CSRF se renuevan con cada cambio.
+        guardados = perfiles_guardados()
+        session.clear()
+        if guardados:
+            session["perfiles_cliente_demo"] = guardados
+            session.permanent = True
+
     def perfiles_disponibles():
-        return [fila for fila in g.db.execute("""
-            SELECT u.id, u.rol, c.empresa FROM usuarios u
+        guardados = perfiles_guardados()
+        marcadores = ",".join("?" for _ in guardados) or "NULL"
+        return [fila for fila in g.db.execute(f"""
+            SELECT u.id, u.rol, c.empresa,
+                   CASE WHEN c.sintetico=0 THEN u.email ELSE '' END AS correo_cuenta
+            FROM usuarios u
             LEFT JOIN clientes c ON c.usuario_id=u.id
             WHERE u.activo=1 AND (
                 (u.rol='asesor' AND u.email=?) OR (u.rol='supervisor' AND u.email=?) OR
-                (u.rol='cliente' AND c.sintetico=1 AND c.archivado=0 AND c.es_visitante=0)
+                (u.rol='cliente' AND c.archivado=0 AND c.es_visitante=0
+                 AND (c.sintetico=1 OR u.id IN ({marcadores})))
             )
             ORDER BY u.rol DESC, c.empresa COLLATE NOCASE, u.id
-        """, (ASESOR_EMAIL, TRABAJADOR_EMAIL)) if rol_habilitado(fila["rol"])]
+        """, (ASESOR_EMAIL, TRABAJADOR_EMAIL, *guardados)) if rol_habilitado(fila["rol"])]
 
     endpoints_cliente_publicos = {"raiz", "asistente", "asistente_reiniciar", "cotizar_manual",
                                   "registro", "catalogo_publico"}
@@ -285,7 +364,8 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
             abort(404)
         candidatos = g.db.execute("""
             SELECT p.id, p.codigo, p.oc_ref, p.creado, p.medio_pago, p.estado,
-                   c.id AS cliente_id, c.empresa AS cliente, c.ruc AS cliente_ruc,
+                   c.id AS cliente_id, COALESCE(p.cliente_compromiso,c.empresa) AS cliente,
+                   COALESCE(p.ruc_compromiso,c.ruc) AS cliente_ruc,
                    c.telefono AS cliente_telefono, p.entrega_json, q.id AS cotizacion_id,
                    q.numero AS cotizacion, q.version, q.descuento_pct, q.dias_credito, q.total
             FROM pedidos p JOIN clientes c ON c.id=p.cliente_id
@@ -308,8 +388,22 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         """, (pedido["cotizacion_id"], pedido["id"])).fetchall()
         vinculacion = {"oc_ref": pedido["oc_ref"], "pedido_comercial": pedido["codigo"],
                        "cotizacion": pedido["cotizacion"], "version": pedido["version"]}
-        return {**pedido, "id_orden": id_orden, "moneda": "PEN", "items": [dict(l) for l in lineas],
-                "trazabilidad": vinculacion}
+        datos = {**pedido, "id_orden": id_orden, "moneda": "PEN", "items": [dict(l) for l in lineas],
+                 "trazabilidad": vinculacion}
+        if pedido["medio_pago"] in ("CREDITO_15", "CREDITO_30"):
+            aprobacion = g.db.execute("""
+                SELECT e.id, e.resuelto_en
+                FROM cotizaciones q JOIN escalamientos e ON e.id=q.aprobacion_ref
+                JOIN cotizaciones origen ON origen.id=e.cotizacion_id
+                WHERE q.cliente_id=? AND q.numero=? AND q.version<=?
+                  AND q.condicion_pago='credito' AND q.dias_credito=?
+                  AND e.cliente_id=q.cliente_id AND e.tipo='CREDITO' AND e.estado='RESUELTO'
+                  AND e.decision='APROBAR' AND origen.numero=q.numero AND origen.version<q.version
+                ORDER BY q.version DESC LIMIT 1
+            """, (pedido["cliente_id"], pedido["cotizacion"], pedido["version"], pedido["dias_credito"])).fetchone()
+            datos["credito"] = {"dias": pedido["dias_credito"], "aprobacion_comercial": (
+                {"referencia": f"ESC-{aprobacion['id']:04d}", "fecha": aprobacion["resuelto_en"]} if aprobacion else None)}
+        return datos
 
     @app.before_request
     def cargar_usuario():
@@ -317,9 +411,13 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         g.usuario = None
         if request.endpoint == "pedido_para_finanzas":
             return
+        if not app.config["PERFILES_DEMO"]:
+            session.pop("perfiles_cliente_demo", None)
+            if session.get("perfil_demo"):
+                session.clear()
         uid = session.get("uid")
         if uid:
-            f = g.db.execute("SELECT u.id, u.email, u.rol, c.id AS cliente_id, c.empresa FROM usuarios u"
+            f = g.db.execute(f"SELECT u.id, {CORREO_CLIENTE_SQL} AS email, u.rol, c.id AS cliente_id, c.empresa FROM usuarios u"
                              " LEFT JOIN clientes c ON c.usuario_id=u.id WHERE u.id=? AND u.activo=1", (uid,)).fetchone()
             if f:
                 g.usuario = dict(f)
@@ -345,7 +443,7 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
             endpoint = request.endpoint or ""
             puede_atender_mensajes = (endpoint.startswith("asesor_mensaje") or
                                       endpoint.startswith("notificaciones_internas") or
-                                      endpoint in ("login", "logout", "cambiar_perfil_demo", "static"))
+                                      endpoint in ("login", "logout", "cambiar_perfil_demo", "ayuda_cuenta", "static"))
             if not puede_atender_mensajes:
                 return redirect(url_for("asesor_mensajes"))
 
@@ -375,6 +473,8 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
             if "csrf" not in session:
                 session["csrf"] = secrets.token_hex(16)
             return session["csrf"]
+        def historial_correo(tipo, objeto_id):
+            return correo_cotizaciones.historial(g.db, tipo, objeto_id)
         u = g.get("usuario")
         n_abiertos = panel.abiertos(g.db) if u and u["rol"] == "supervisor" else 0
         n_solicitudes = panel.solicitudes_web_nuevas(g.db) if u and u["rol"] == "supervisor" else 0
@@ -384,7 +484,8 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         controles_comerciales = mr.controles_comerciales(g.db)
         fecha_hoy = datetime.now().date()
         modo_datos = "empresa" if config.MODO_DATOS == "empresa" and not testing else "demo"
-        return {"csrf_token": csrf_token, "usuario": u, "n_abiertos": n_abiertos,
+        return {"csrf_token": csrf_token, "historial_correo": historial_correo,
+                "usuario": u, "n_abiertos": n_abiertos,
                 "n_solicitudes": n_solicitudes, "n_notificaciones": n_notificaciones,
                 "n_notificaciones_internas": n_notificaciones_internas,
                 "n_mensajes_asesor": n_mensajes_asesor, "modo_datos": modo_datos,
@@ -395,6 +496,7 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
                 "perfiles_disponibles": perfiles_disponibles() if app.config["PERFILES_DEMO"] else (),
                 "solicitudes_descuento_habilitadas": controles_comerciales["DESCUENTO"],
                 "solicitudes_credito_habilitadas": controles_comerciales["CREDITO"],
+                "comercial_reposicion_habilitada": app.config["COMERCIAL_REPOSICION_HABILITADA"],
                 "fecha_hoy": fecha_hoy.isoformat()}
 
     def requiere_rol(rol):
@@ -411,6 +513,11 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
                 return fn(*a, **k)
             return interno
         return deco
+
+    @app.get("/ayuda")
+    @requiere_roles("cliente", "asesor", "supervisor")
+    def ayuda_cuenta():
+        return render_template("ayuda_cuenta.html")
 
     # ------------------------------------------------------------ rutas públicas
     @app.get("/")
@@ -530,9 +637,11 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
                 if not rol_habilitado(rol):
                     flash("El flujo correspondiente a esta cuenta está desactivado.", "error")
                     return render_template("login.html", email=request.form.get("email", "")[:120]), 403
-                session.clear()                 # evita fijación de sesión
+                renovar_sesion_demo()
                 session["uid"] = r["usuario"]["id"]
                 session.permanent = True
+                if rol == "cliente":
+                    guardar_perfil_cliente(r["usuario"]["id"])
                 return redirect(url_for(inicio_endpoint(r["usuario"]["rol"])))
             if r["motivo"] == "BLOQUEADO":
                 flash("Demasiados intentos fallidos. Espera unos minutos e inténtalo de nuevo.", "error")
@@ -553,8 +662,9 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         anterior = g.usuario["id"] if g.usuario else None
         registrar(g.db, f"demo:{anterior}" if anterior else "demo:visitante", "ELEGIR_PERFIL_DEMO",
                   f"usuario:{perfil['id']}", "OK", {"rol": perfil["rol"]})
-        session.clear()
+        renovar_sesion_demo()
         session["uid"] = perfil["id"]
+        session["perfil_demo"] = True
         session.permanent = True
         return redirect(url_for(inicio_endpoint(perfil["rol"])))
 
@@ -565,8 +675,12 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         if request.method == "POST":
             r = registrar_cliente(g.db, request.form)     # el rol NO se lee del formulario
             if r["ok"]:
+                if app.config["PERFILES_DEMO"]:
+                    guardar_perfil_cliente(r["usuario_id"])
+                    flash("Cuenta creada. Ya puedes elegirla en el menú de perfiles de este navegador.", "ok")
+                    return redirect(url_for("raiz", _anchor="perfil-demo"))
                 flash("Cuenta creada. Ya puedes iniciar sesión.", "ok")
-                return redirect(url_for("login", cuenta=1) if app.config["PERFILES_DEMO"] else url_for("login"))
+                return redirect(url_for("login"))
             valores = {k: request.form.get(k, "")[:200] for k in ("email", "empresa", "ruc", "direccion", "telefono", "representante")}
             return render_template("registro.html", errores=r["errores"], v=valores), 400
         return render_template("registro.html", errores={}, v={})
@@ -577,6 +691,9 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
             with transaccion(g.db):
                 registrar(g.db, f"{g.usuario['rol']}:{g.usuario['cliente_id'] or g.usuario['id']}", "LOGOUT",
                           f"usuario:{g.usuario['id']}", "OK")
+        if app.config["PERFILES_DEMO"] and flujo_clientes_activo():
+            renovar_sesion_demo()
+            return redirect(url_for("raiz"))
         session.clear()
         return redirect(url_for("login"))
 
@@ -711,14 +828,17 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
                 return redirect(url_for("cliente_perfil"))
             valores = {k: request.form.get(k, "")[:200] for k in
                        ("empresa", "ruc", "direccion", "telefono", "representante")}
+            valores["email"] = request.form.get("email", g.usuario["email"])[:120]
             errores = r.get("errores", {})
             if r.get("motivo") == "NO_AUTORIZADO":
                 abort(403)
         else:
-            fila = g.db.execute("SELECT empresa, ruc, direccion, telefono, representante FROM clientes WHERE id=?",
-                                 (g.usuario["cliente_id"],)).fetchone()
-            valores, errores = dict(fila), {}
-        return render_template("cliente_perfil.html", v=valores, errores=errores, email=g.usuario["email"])
+            fila = g.db.execute("SELECT empresa,ruc,direccion,telefono,representante FROM clientes WHERE id=?",
+                                (g.usuario["cliente_id"],)).fetchone()
+            if not fila:
+                abort(404)
+            valores, errores = dict(fila) | {"email": g.usuario["email"]}, {}
+        return render_template("cliente_perfil.html", v=valores, errores=errores)
 
     @app.get("/cliente/cotizaciones")
     @requiere_rol("cliente")
@@ -832,10 +952,7 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         for pedido in pedidos:
             pedido["estimacion_entrega"] = mr.estimacion_entrega(
                 g.db, "PEDIDO", pedido["pedido_id"], cid)
-            señal = agentes_integrados.logistica(pedido["pedido_id"], pedido["codigo"],
-                                                   logistica_directa.id_orden_logistica(g.db, pedido["pedido_id"]))
-            pedido["logistica"] = integraciones.registrar_estado_logistico(g.db, pedido, señal, f"cliente:{cid}")
-            agentes_integrados.confirmar_evento_logistico(señal)
+            pedido["logistica"] = actualizar_logistica_pedido(pedido, f"cliente:{cid}")
         hay_pedidos = g.db.execute("SELECT 1 FROM pedidos WHERE cliente_id=? LIMIT 1", (cid,)).fetchone() is not None
         estados = (("EN_VALIDACION", "En validación"), ("ALTERNATIVA_PENDIENTE", "Pendiente por disponibilidad"),
                    ("ALTERNATIVA_PROPUESTA", "Alternativa por responder"), ("ACEPTADO_PARCIAL", "Aceptado parcialmente"),
@@ -905,8 +1022,8 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
             if not pedido:
                 abort(404)
             if rol == "asesor":
-                return redirect(url_for("asesor_atender_cliente", cliente_id=pedido["cliente_id"]) +
-                                f"#pedido-{fila['objeto_id']}")
+                return redirect(url_for("asesor_documentos_cliente", cliente_id=pedido["cliente_id"],
+                                        _anchor=f"pedido-{fila['objeto_id']}"))
             return redirect(url_for("trab_pedido", ped_id=fila["objeto_id"]))
         if fila["cliente_id"]:
             if rol == "asesor":
@@ -920,11 +1037,7 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         ped = mr.obtener_pedido(g.db, ped_id, g.usuario["cliente_id"])
         if not ped:
             abort(404)
-        señal = agentes_integrados.logistica(ped["pedido_id"], ped["codigo"],
-                                               logistica_directa.id_orden_logistica(g.db, ped["pedido_id"]))
-        ped["logistica"] = integraciones.registrar_estado_logistico(
-            g.db, ped, señal, f"cliente:{g.usuario['cliente_id']}")
-        agentes_integrados.confirmar_evento_logistico(señal)
+        ped["logistica"] = actualizar_logistica_pedido(ped, f"cliente:{g.usuario['cliente_id']}")
         ped["estimacion_entrega"] = mr.estimacion_entrega(
             g.db, "PEDIDO", ped["pedido_id"], g.usuario["cliente_id"])
         return render_template("cliente_pedido.html", p=ped, puede_cancelar=mr.puede_cancelar_pedido(ped),
@@ -991,19 +1104,25 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         return redirect(url_for("asesor_clientes"))
 
     @app.route("/clientes/<int:cliente_id>/editar", methods=["GET", "POST"])
-    @requiere_rol("asesor")
+    @requiere_roles("asesor", "supervisor")
     def asesor_editar_contacto(cliente_id):
         cliente = panel.obtener_contacto(g.db, cliente_id)
         if not cliente:
             abort(404)
         if request.method == "POST":
+            rol = g.usuario["rol"]
             resultado = gestion_contactos.actualizar_operativos(
-                g.db, cliente_id, request.form, f"asesor:{g.usuario['id']}", "asesor")
+                g.db, cliente_id, request.form, f"{rol}:{g.usuario['id']}", rol)
             if resultado.get("ok"):
-                flash("Datos de contacto actualizados. La razón social y el RUC requieren revisión del supervisor.", "ok")
+                flash("Datos de contacto actualizados.", "ok")
+                if rol == "supervisor":
+                    return redirect(url_for("trab_contacto", cli_id=cliente_id))
                 return redirect(url_for("asesor_atender_cliente", cliente_id=cliente_id))
             if resultado.get("errores"):
                 flash(" ".join(resultado["errores"].values()), "error")
+                for campo in ("representante", "telefono", "direccion"):
+                    cliente[campo] = request.form.get(campo, "")[:200]
+                cliente["email"] = request.form.get("correo", cliente["email"])[:120]
             else:
                 flash("No se pudo actualizar el contacto.", "error")
         return render_template("asesor_contacto_editar.html", cliente=cliente)
@@ -1032,16 +1151,9 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
             abort(404)
         chat_reglas.iniciar(g.db, cliente_id, asesor_id=g.usuario["id"])
         tiene_portal = bool(flujo_clientes_activo() and chat_cliente_asesor.cliente_con_portal(g.db, cliente_id))
-        mensajes_cliente_asesor = []
-        if tiene_portal:
-            mensajes_cliente_asesor = chat_cliente_asesor.historial(g.db, cliente_id)
-            chat_cliente_asesor.marcar_leidos(g.db, cliente_id, "asesor")
-            g.db.execute("UPDATE notificaciones_internas SET leida=1 WHERE usuario_id=? AND cliente_id=? "
-                         "AND tipo='MENSAJE_CLIENTE' AND leida=0", (g.usuario["id"], cliente_id))
         return render_template("asesor_atencion.html", cliente=cliente,
                                chat_mensajes=chat_reglas.historial(g.db, cliente_id, asesor_id=g.usuario["id"]),
                                chat_op=chat_reglas.opciones(g.db, cliente_id, asesor_id=g.usuario["id"]),
-                               mensajes_cliente_asesor=mensajes_cliente_asesor,
                                tiene_portal=tiene_portal)
 
     def _render_documentos_cliente(cliente_id, finanzas=None):
@@ -1072,25 +1184,99 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
                 if re.fullmatch(r"[1-9]\d{9,14}", telefono):
                     mensaje = f"Hola. Te compartimos la referencia de tu pedido SEGCAL {pedido['codigo']}."
                     pedido["whatsapp"] = f"https://wa.me/{telefono}?{urlencode({'text': mensaje})}"
-                señal = agentes_integrados.logistica(pedido["pedido_id"], pedido["codigo"],
-                                                       logistica_directa.id_orden_logistica(g.db, pedido["pedido_id"]))
-                pedido["logistica"] = integraciones.registrar_estado_logistico(
-                    g.db, pedido, señal, f"asesor:{g.usuario['id']}")
-                agentes_integrados.confirmar_evento_logistico(señal)
+                pedido["logistica"] = actualizar_logistica_pedido(pedido, f"asesor:{g.usuario['id']}")
+                pedido["historial_entrega"] = mr.historial_estimaciones_entrega(
+                    g.db, "PEDIDO", pedido["pedido_id"], cliente_id)
         pedidos_por_id = {p["pedido_id"]: p for p in pedidos}
         for cot in cotizaciones:
             if cot["pedido_id"]:
                 cot["pedido_codigo"] = pedidos_por_id.get(cot["pedido_id"], {}).get("codigo", f"PED-{cot['pedido_id']:04d}")
         return render_template("asesor_documentos_cliente.html", cliente=cliente, productos=productos,
                                cotizaciones=cotizaciones, pedidos=pedidos, finanzas=finanzas,
+                               correo_cotizacion=correo_cotizaciones.destinatario(cliente) if enviador_correo.habilitado else "",
                                entregas=mr.entregas_pendientes(g.db, cliente_id) if config.CONFIRMAR_ENTREGA_OC else (),
                                archivos_pdf=documentos_pdf.listar(g.db, cliente_id))
 
     @app.get("/copiloto")
     @requiere_rol("asesor")
     def asesor_copiloto():
+        if request.args.get("q"):
+            return redirect(url_for("asesor_gestion_manual", q=request.args["q"][:60]))
+        return render_template("asesor_copiloto.html")
+
+    @app.get("/copiloto/manual")
+    @requiere_rol("asesor")
+    def asesor_gestion_manual():
         q = request.args.get("q", "").strip()[:60]
-        return render_template("asesor_copiloto.html", filas=panel.listar_contactos(g.db, q), q=q)
+        return render_template("asesor_gestion_manual.html", filas=panel.listar_contactos(g.db, q), q=q)
+
+    @app.route("/equipo/asistente", methods=["GET", "POST"])
+    @requiere_roles("asesor", "supervisor")
+    def asistente_equipo():
+        supervisor = g.usuario["rol"] == "supervisor"
+        rol = "Supervisor" if supervisor else "Asesor"
+        if supervisor:
+            opciones = {
+                "escalamientos": ("Escalamientos", "trab_escalamientos", "Revisa el motivo y la evidencia. Si la OC trae "
+                                  "un precio anterior, registra la OC corregida contra la versión vigente y pide al cliente "
+                                  "que confirme los datos de entrega."),
+                "pedidos": ("Pedidos", "trab_pedidos", "Consulta el folio PED y su vínculo con la OC y la cotización."),
+                "cotizaciones": ("Cotizaciones", "trab_cotizaciones", "Abre la cotización y revisa qué versión está vigente."),
+            }
+        else:
+            opciones = {
+                "clientes": ("Atender cliente", "asesor_chat_selector", "Identifica al cliente para abrir su expediente, "
+                             "preparar una cotización o registrar una OC."),
+                "pedidos": ("Pedidos", "asesor_pedidos", "Revisa los datos de entrega. El cliente debe confirmar quién recibe, "
+                            "dirección, fecha y horario antes de que se genere el pedido."),
+                "cotizaciones": ("Cotizaciones", "asesor_cotizaciones", "Comprueba la versión vigente antes de aceptar una OC. "
+                                 "Si el precio difiere, deriva el escalamiento al supervisor."),
+            } if flujo_asesor_activo() else {
+                "mensajes": ("Mensajes", "asesor_mensajes", "Abre Mensajes de clientes para revisar y responder sus consultas."),
+            }
+        tema = request.form.get("tema")
+        pregunta = request.form.get("pregunta", "").strip()
+        if len(pregunta) > 600 or (tema and tema not in opciones):
+            abort(400)
+        datos = {"guia_del_perfil": [op[2] for op in opciones.values()]}
+        if supervisor or flujo_asesor_activo():
+            datos["pedidos_por_estado"] = dict(g.db.execute(
+                "SELECT estado,COUNT(*) FROM pedidos GROUP BY estado"
+            ).fetchall())
+            datos["cotizaciones_vigentes"] = g.db.execute(
+                "SELECT COUNT(*) FROM cotizaciones WHERE estado='VIGENTE'"
+            ).fetchone()[0]
+            if supervisor:
+                datos["escalamientos_abiertos"] = g.db.execute(
+                    "SELECT COUNT(*) FROM escalamientos WHERE estado='ABIERTO'"
+                ).fetchone()[0]
+            folio = re.search(r"\bPED-[0-9]{1,12}\b", pregunta.upper())
+            if folio:
+                fila = g.db.execute("""
+                    SELECT p.codigo,p.oc_ref,p.estado,c.numero AS cotizacion,c.version
+                    FROM pedidos p JOIN cotizaciones c ON c.id=p.cotizacion_id WHERE p.codigo=?
+                """, (folio.group(),)).fetchone()
+                datos["pedido_consultado"] = dict(fila) if fila else {"codigo": folio.group(), "encontrado": False}
+        respuesta = opciones[tema][2] if tema else ""
+        aviso = ""
+        if pregunta and not tema:
+            if supervisor or flujo_asesor_activo():
+                respuesta = consultas_chat.responder(g.db, pregunta, rol=rol.lower()) or ""
+            if not respuesta:
+                try:
+                    from sie_documentos import ErrorOpenAI, responder_asistente
+
+                    respuesta = responder_asistente(f"Comercial, perfil {rol}", pregunta, datos,
+                                                     config.OPENAI_API_KEY, config.OPENAI_CHAT_MODEL)
+                except ImportError:
+                    aviso = "La integración con OpenAI no está disponible."
+                except ErrorOpenAI as exc:
+                    aviso = str(exc)
+            if aviso:
+                respuesta = ("Para comprobar un dato, indica el folio COT, PED o ESC. Los atajos abren "
+                             "la pantalla donde puedes revisar la información de tu perfil.")
+        return render_template("asistente_equipo.html", rol=rol, opciones=opciones, datos=datos,
+                               tema=tema, pregunta=pregunta, respuesta=respuesta, aviso=aviso)
 
     @app.get("/copiloto/chat")
     @requiere_rol("asesor")
@@ -1104,7 +1290,7 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
     @requiere_rol("asesor")
     def asesor_chat_selector_enviar():
         resultado = chat_selector_asesor.procesar(g.db, g.usuario["id"],
-            accion=request.form.get("accion", ""), texto=request.form.get("texto", ""))
+            accion=request.form.get("accion", ""), texto=request.form.get("texto", ""), orientador=orientar_consulta)
         if resultado.get("abrir_cliente_id"):
             return redirect(url_for("asesor_atender_cliente", cliente_id=resultado["abrir_cliente_id"], _anchor="chat-asesor"))
         return redirect(url_for("asesor_chat_selector") + "#ultimo")
@@ -1134,12 +1320,16 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         return render_template("asesor_catalogo.html", filas=filas, categorias=categorias, tallas=tallas,
                                unidades=unidades, q=q, categoria=cat, talla=talla, unidad=unidad,
                                productos_reposicion=productos_reposicion, mis_reposiciones=mis_reposiciones,
+                               comercial_reposicion_habilitada=app.config["COMERCIAL_REPOSICION_HABILITADA"],
                                logistica_conectada=cliente_logistica.habilitado,
                                logistica_cache_segundos=cliente_logistica.cache_segundos)
 
     @app.post("/copiloto/reposiciones")
     @requiere_rol("asesor")
     def asesor_solicitar_reposicion():
+        if not app.config["COMERCIAL_REPOSICION_HABILITADA"]:
+            flash("Las solicitudes de reposición desde Comercial están desactivadas en la configuración.", "atencion")
+            return redirect(url_for("asesor_catalogo"))
         r = mr.solicitar_reposicion(g.db, g.usuario["id"], request.form.get("sku", ""),
                                     _entero(request.form.get("cantidad")), request.form.get("motivo", ""))
         if r["ok"]:
@@ -1178,11 +1368,7 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
                 g.db, "PEDIDO", pedido["id"], pedido["cliente_id"])
             if pedido["estado"] not in ("ACEPTADO", "ACEPTADO_PARCIAL"):
                 continue
-            señal = agentes_integrados.logistica(pedido["id"], pedido["codigo"],
-                                                   logistica_directa.id_orden_logistica(g.db, pedido["id"]))
-            pedido["logistica"] = integraciones.registrar_estado_logistico(
-                g.db, pedido | {"pedido_id": pedido["id"]}, señal, f"asesor:{g.usuario['id']}")
-            agentes_integrados.confirmar_evento_logistico(señal)
+            pedido["logistica"] = actualizar_logistica_pedido(pedido, f"asesor:{g.usuario['id']}")
         return render_template("asesor_pedidos.html", filas=filas, estado=estado, estados=estados, q=q)
 
     @app.get("/copiloto/clientes/<int:cliente_id>")
@@ -1230,6 +1416,7 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         return render_template("asesor_mensajes.html", hilos=chat_cliente_asesor.hilos_asesor(g.db, q),
                                q=q, desactivado=False)
 
+    @app.post("/copiloto/clientes/<int:cliente_id>/mensajes")
     @app.route("/copiloto/mensajes/<int:cliente_id>", methods=["GET", "POST"])
     @requiere_rol("asesor")
     def asesor_mensaje_hilo(cliente_id):
@@ -1257,37 +1444,16 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         return render_template("asesor_mensaje_hilo.html", cliente=cliente, mensajes=mensajes,
                                max_texto=chat_cliente_asesor.MAX_TEXTO)
 
-    @app.post("/copiloto/clientes/<int:cliente_id>/mensajes")
-    @requiere_rol("asesor")
-    def asesor_mensaje_cliente(cliente_id):
-        if not flujo_clientes_activo():
-            abort(404)
-        cliente = chat_cliente_asesor.cliente_con_portal(g.db, cliente_id)
-        if not cliente:
-            abort(404)
-        with transaccion(g.db):
-            resultado = chat_cliente_asesor.enviar(
-                g.db, cliente_id, g.usuario["id"], "asesor", request.form.get("texto", ""))
-            if resultado.get("ok"):
-                notificaciones.crear(
-                    g.db, cliente_id, "ASESOR_MENSAJE", "Respuesta del asesor",
-                    "Tienes una respuesta del equipo comercial.", resultado["fecha"])
-        if not resultado.get("ok"):
-            flash("No se pudo enviar la respuesta. Revisa el contenido y el límite de 1000 caracteres.", "error")
-        return redirect(url_for("asesor_atender_cliente", cliente_id=cliente_id) + "#chat-cliente-asesor")
-
     @app.post("/copiloto/clientes/<int:cliente_id>/chat")
     @requiere_rol("asesor")
     def asesor_chat_enviar(cliente_id):
         if not panel.obtener_contacto(g.db, cliente_id):
             abort(404)
-        accion = request.form.get("accion", "")
-        if accion:
-            chat_reglas.procesar(g.db, cliente_id, accion=accion, form=request.form,
-                                 asesor_id=g.usuario["id"])
-        else:
-            chat_reglas.procesar(g.db, cliente_id, texto=request.form.get("texto", ""),
-                                 asesor_id=g.usuario["id"])
+        chat_reglas.procesar(
+            g.db, cliente_id, accion=request.form.get("accion", ""),
+            texto=request.form.get("texto", ""), form=request.form, asesor_id=g.usuario["id"],
+            inventario=app.extensions["inventario"], orientador=orientar_consulta,
+        )
         return redirect(url_for("asesor_atender_cliente", cliente_id=cliente_id, _anchor="chat-asesor"))
 
     @app.post("/copiloto/clientes/<int:cliente_id>/documentos")
@@ -1583,6 +1749,60 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         pendientes = panel.listar_escalamientos(g.db, "ABIERTO")[:5]
         return render_template("trabajador_inicio.html", r=panel.resumen(g.db), pendientes=pendientes, tipos=ETIQUETA_TIPO)
 
+    @app.get("/trabajador/copiloto")
+    @requiere_rol("supervisor")
+    def supervisor_copiloto():
+        sid = g.usuario["id"]
+        chat_supervisor.iniciar(g.db, sid)
+        return render_template("supervisor_copiloto.html",
+                               mensajes=chat_supervisor.historial(g.db, sid),
+                               op=chat_supervisor.opciones(
+                                   g.db, sid, app.config["COMERCIAL_REPOSICION_HABILITADA"]),
+                               cliente_id=chat_supervisor.cliente_seleccionado(g.db, sid))
+
+    @app.post("/trabajador/copiloto/chat")
+    @requiere_rol("supervisor")
+    def supervisor_copiloto_enviar():
+        sid = g.usuario["id"]
+
+        def consultar_finanzas(cli_id, email):
+            señal = agentes_integrados.finanzas(cli_id, email)
+            registrar_senal_financiera(cli_id, señal, f"supervisor:{sid}")
+            return señal
+
+        resultado = chat_supervisor.procesar(
+            g.db, sid, texto=request.form.get("texto", ""), accion=request.form.get("accion", ""),
+            inventario=app.extensions["inventario"], logistica=app.extensions["logistica_directa"],
+            reposicion_habilitada=app.config["COMERCIAL_REPOSICION_HABILITADA"],
+            finanzas=consultar_finanzas, orientador=orientar_consulta,
+        )
+        if resultado.get("abrir_cliente_id"):
+            return redirect(url_for("trab_contacto", cli_id=resultado["abrir_cliente_id"]))
+        if resultado.get("abrir_cotizacion_id"):
+            return redirect(url_for("trab_cotizacion", cot_id=resultado["abrir_cotizacion_id"]))
+        if resultado.get("abrir_pedido_id"):
+            return redirect(url_for("trab_pedido", ped_id=resultado["abrir_pedido_id"]))
+        if resultado.get("abrir_escalamiento_id"):
+            return redirect(url_for("trab_escalamiento", esc_id=resultado["abrir_escalamiento_id"]))
+        return redirect(url_for("supervisor_copiloto") + "#ultimo")
+
+    @app.post("/trabajador/copiloto/reiniciar")
+    @requiere_rol("supervisor")
+    def supervisor_copiloto_reiniciar():
+        chat_supervisor.reiniciar(g.db, g.usuario["id"])
+        return redirect(url_for("supervisor_copiloto") + "#ultimo")
+
+    @app.post("/trabajador/copiloto/documentos")
+    @requiere_rol("supervisor")
+    def supervisor_copiloto_documentos():
+        cli_id = chat_supervisor.cliente_seleccionado(g.db, g.usuario["id"])
+        if not cli_id:
+            flash("Primero busca y selecciona un cliente en el chat.", "atencion")
+        else:
+            guardar_pdf_desde_formulario(
+                cli_id, f"supervisor:{g.usuario['id']}", "supervisor", g.usuario["id"])
+        return redirect(url_for("supervisor_copiloto") + "#ultimo")
+
     @app.get("/trabajador/reglas-comerciales")
     @requiere_rol("supervisor")
     def trab_reglas_comerciales():
@@ -1741,7 +1961,10 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
             pedido = panel.obtener_pedido_cualquiera(g.db, c["pedido_id"])
             c["pedido_codigo"] = pedido["codigo"] if pedido else ""
             c["oc_ref"] = pedido["oc_ref"] if pedido else ""
-        return render_template("trab_cotizacion.html", c=c, tipos=ETIQUETA_TIPO)
+        correo = ""
+        if enviador_correo.habilitado and c["estado"] == "VIGENTE":
+            correo = correo_cotizaciones.destinatario(panel.obtener_contacto(g.db, c["cliente"]["id"]))
+        return render_template("trab_cotizacion.html", c=c, tipos=ETIQUETA_TIPO, correo_cotizacion=correo)
 
     @app.get("/trabajador/pedidos")
     @requiere_rol("supervisor")
@@ -1760,6 +1983,10 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         p = panel.obtener_pedido_cualquiera(g.db, ped_id)
         if not p:
             abort(404)
+        if p["estado"] in ("ACEPTADO", "ACEPTADO_PARCIAL"):
+            logistica = actualizar_logistica_pedido(p, f"supervisor:{g.usuario['id']}")
+            p = panel.obtener_pedido_cualquiera(g.db, ped_id)
+            p["logistica"] = logistica
         return render_template("trab_pedido.html", p=p, tipos=ETIQUETA_TIPO)
 
     @app.post("/trabajador/pedidos/<int:ped_id>/completar-saldo")
@@ -1789,6 +2016,7 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
     @app.get("/trabajador/contactos/<int:cli_id>")
     @requiere_rol("supervisor")
     def trab_contacto(cli_id):
+        actualizar_logistica_cliente(cli_id, f"supervisor:{g.usuario['id']}")
         c = panel.obtener_contacto(g.db, cli_id)
         if not c:
             abort(404)
@@ -1840,12 +2068,16 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         return render_template("trab_stock.html", filas=filas, q=q, filtro=filtro,
                                umbral=panel.UMBRAL_BAJO,
                                solicitudes_reposicion=panel.solicitudes_reposicion(g.db),
+                               comercial_reposicion_habilitada=app.config["COMERCIAL_REPOSICION_HABILITADA"],
                                logistica_conectada=cliente_logistica.habilitado,
                                logistica_cache_segundos=cliente_logistica.cache_segundos)
 
     @app.post("/trabajador/stock/reponer")
     @requiere_rol("supervisor")
     def trab_reponer():
+        if not app.config["COMERCIAL_REPOSICION_HABILITADA"]:
+            flash("Las solicitudes de reposición desde Comercial están desactivadas en la configuración.", "atencion")
+            return redirect(url_for("trab_stock"))
         r = mr.solicitar_reposicion(g.db, g.usuario["id"], request.form.get("sku", ""),
                                     _entero(request.form.get("cantidad")), request.form.get("motivo", ""))
         if r["ok"]:
@@ -1946,6 +2178,39 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         return _enviar_pdf(contenido, _nombre_pdf("cotizacion", cotizacion.get("codigo")),
                            "DESCARGAR_PDF_COTIZACION", f"cotizacion:{cot_id}")
 
+    @app.post("/documentos/cotizaciones/<int:cot_id>/correo")
+    @requiere_roles("asesor", "supervisor")
+    def enviar_cotizacion_correo(cot_id):
+        cotizacion = panel.obtener_cotizacion_cualquiera(g.db, cot_id)
+        if not cotizacion:
+            abort(404)
+        cliente_id = cotizacion["cliente"]["id"]
+        rol = g.usuario["rol"]
+        destino = (url_for("asesor_documentos_cliente", cliente_id=cliente_id, _anchor=f"cotizacion-{cot_id}")
+                   if rol == "asesor" else url_for("trab_cotizacion", cot_id=cot_id))
+        if not enviador_correo.habilitado:
+            flash("El envío de cotizaciones por correo está desactivado.", "error")
+        elif cotizacion["estado"] != "VIGENTE":
+            flash("Solo se pueden enviar cotizaciones vigentes.", "error")
+        else:
+            cliente = panel.obtener_contacto(g.db, cliente_id)
+            direccion = correo_cotizaciones.destinatario(cliente)
+            if not direccion or direccion != request.form.get("correo_confirmado"):
+                flash("Revisa el correo registrado en la ficha del cliente antes de enviar.", "error")
+            else:
+                estado = correo_cotizaciones.enviar_cotizacion_manual(
+                    g.db, enviador_correo, cot_id, direccion, f"{rol}:{g.usuario['id']}")
+                mensajes = {
+                    "ENVIADO": "El servidor de correo aceptó la cotización.",
+                    "NO_ENVIADO": "No se pudo enviar la cotización. Puedes volver a intentarlo.",
+                    "SIN_CONFIRMACION": "No se pudo confirmar el envío. Revisa el buzón antes de reenviar.",
+                    "ENVIANDO": "Ya se registró un intento de envío. Revisa el buzón si no se confirma.",
+                    "PENDIENTE": "La cotización está en la cola de correo.",
+                    "OMITIDO": "Revisa el correo de contacto de la ficha del cliente.",
+                }
+                flash(mensajes[estado], "ok" if estado == "ENVIADO" else "error")
+        return redirect(destino)
+
     def _pedido_y_cotizacion_pdf(ped_id):
         if g.usuario["rol"] == "cliente":
             cliente_id = g.usuario["cliente_id"]
@@ -1974,13 +2239,21 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
     @requiere_roles("cliente", "asesor", "supervisor")
     def descargar_ot_segcal_pdf(ped_id):
         pedido, cotizacion, cliente = _pedido_y_cotizacion_pdf(ped_id)
+        contenido = generador_pdf.oc_segcal_pdf(pedido, cliente, cotizacion, titulo="ORDEN DE TRABAJO SEGCAL")
+        return _enviar_pdf(contenido, _nombre_pdf("ot-segcal", pedido.get("codigo")),
+                           "DESCARGAR_PDF_OT_SEGCAL", f"pedido:{ped_id}")
+
+    @app.get("/documentos/ocs-segcal/<int:ped_id>.pdf")
+    @requiere_roles("cliente", "asesor", "supervisor")
+    def descargar_oc_segcal_pdf(ped_id):
+        pedido, cotizacion, cliente = _pedido_y_cotizacion_pdf(ped_id)
         pedido["id_orden_logistica"] = logistica_directa.id_orden_desde_referencia(
             pedido.get("oc_ref"), pedido.get("creado"))
         pedido["estimacion_entrega"] = mr.estimacion_entrega(
             g.db, "PEDIDO", ped_id, pedido["cliente_id"])
-        contenido = generador_pdf.ot_segcal_pdf(pedido, cliente, cotizacion)
-        return _enviar_pdf(contenido, _nombre_pdf("ot-segcal", pedido.get("codigo")),
-                           "DESCARGAR_PDF_OT_SEGCAL", f"pedido:{ped_id}")
+        contenido = generador_pdf.oc_segcal_pdf(pedido, cliente, cotizacion)
+        return _enviar_pdf(contenido, _nombre_pdf("oc-segcal", pedido.get("codigo")),
+                           "DESCARGAR_PDF_OC_SEGCAL", f"pedido:{ped_id}")
 
     @app.get("/documentos/adjuntos/<int:archivo_id>.pdf")
     def descargar_archivo_pdf(archivo_id):

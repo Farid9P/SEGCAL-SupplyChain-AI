@@ -60,7 +60,7 @@ def _resumen_items(items, max_items=3):
 
 # ------------------------------------------------------------------ despacho
 def listar_pedidos(estado: str = "") -> dict:
-    """Lista los pedidos (OC) ordenados por fecha de entrega vigente, con estado y nivel de alerta.
+    """Lista los pedidos y sus OC vinculadas, ordenados por fecha de entrega vigente.
     Parámetro opcional `estado` para filtrar: 'pendiente', 'parcial', 'completo' o 'vencido'."""
     hoy = config.hoy()
     with conexion() as conn:
@@ -69,39 +69,81 @@ def listar_pedidos(estado: str = "") -> dict:
     if filtro:
         pedidos = [p for p in pedidos if filtro in reglas.normalizar(p["estado"])]
     pedidos.sort(key=lambda p: (p["fecha_vigente"] is None, p["fecha_vigente"], p["id_orden"]))
-    filas = [[p["id_orden"], p["cliente_nombre"], p["fecha_vigente"] if not p["reprogramado"]
+    filas = [[datos.folio_pedido(p), datos.oc_vinculada(p), p["cliente_nombre"], p["fecha_vigente"] if not p["reprogramado"]
               else f"{reglas.f(p['fecha_vigente'])} (reprog.)", p["estado"], p["nivel"] or "—",
-              n(p["saldo_total"])] for p in pedidos]
-    return _r(f"Pedidos ({len(filas)})", nota=f"Datos al {reglas.f(hoy)}.",
-              tablas=[_tabla("Pedidos", ["OC", "Cliente", "Entrega vigente", "Estado", "Alerta", "Saldo (und)"], filas)])
+              n(p["saldo_total"]), p["despacho"]] for p in pedidos]
+    tabla = _tabla("Pedidos", ["Pedido", "OC vinculada", "Cliente", "Entrega vigente", "Estado", "Alerta", "Saldo (und)", "Despacho"], filas)
+    tabla["acciones"] = [_acciones_pedido(p) for p in pedidos]
+    return _r(f"Pedidos ({len(filas)})", nota=f"Datos al {reglas.f(hoy)}.", tablas=[tabla])
+
+
+def _acciones_pedido(p):
+    orden, guia = datos.folio_pedido(p) or p["id_orden"], p["guia_pendiente"]
+    acciones = []
+    if not datos.tiene_pedido_para_despacho(p):
+        return [{"op": "anular", "oc": orden, "guia": guia["id_guia"], "texto": "Anular guía"}] if guia else []
+    if guia:
+        acciones.extend({"op": op, "oc": orden, "guia": guia["id_guia"], "texto": texto} for op, texto in (
+            ("pdf", "Descargar guía PDF"), ("excel", "Excel"), ("despachado", "Confirmar salida"),
+            ("anular", "Anular guía"),
+        ))
+    elif p["por_despachar"]:
+        acciones.extend({"op": op, "oc": orden, "texto": texto} for op, texto in (
+            ("generar", "Generar guía"), ("quitar", "Quitar de despacho"),
+        ))
+    elif p["saldo_total"] > 0:
+        acciones.append({"op": "despachar", "oc": orden, "texto": "Preparar despacho"})
+    if p["saldo_total"] > 0:
+        acciones.append({"op": "faltantes", "oc": orden, "texto": "Comprar faltantes"})
+    return acciones
+
+
+def cola_despacho() -> dict:
+    """Pedidos preparados para generar una guía o confirmar la salida."""
+    with conexion() as conn:
+        pedidos = [p for p in datos.cargar_pedidos(conn, config.hoy()) if p["por_despachar"]]
+    tabla = _tabla("Preparación de despachos", ["Pedido", "OC vinculada", "Cliente", "Saldo", "Despacho"],
+                   [[datos.folio_pedido(p), datos.oc_vinculada(p), p["cliente_nombre"], n(p["saldo_total"]),
+                     p["despacho"]] for p in pedidos])
+    tabla["acciones"] = [_acciones_pedido(p) for p in pedidos]
+    return _r(f"Preparar guías y salidas ({len(pedidos)})", tablas=[tabla] if pedidos else None,
+              nota=None if pedidos else "Usa Preparar despacho en un pedido con saldo pendiente.")
 
 
 def listar_guias() -> dict:
-    """Lista las guías de remisión cargadas, con la OC a la que pertenecen."""
+    """Lista las guías de remisión con su pedido y la OC vinculada."""
     with conexion() as conn:
         guias = conn.execute(
-            """SELECT g.*, p.cliente_nombre, (SELECT COALESCE(SUM(cantidad),0) FROM guia_items gi WHERE gi.id_guia=g.id_guia) AS und
+            """SELECT g.*, p.cliente_nombre,p.trazabilidad_comercial,
+               (SELECT COALESCE(SUM(cantidad),0) FROM guia_items gi WHERE gi.id_guia=g.id_guia) AS und
                FROM guias g JOIN pedidos p USING (id_orden) ORDER BY g.fecha_traslado, g.id_guia"""
         ).fetchall()
-    filas = [[g["id_guia"], g["id_orden"], g["cliente_nombre"], g["fecha_traslado"], n(g["und"])] for g in guias]
-    return _r(f"Guías cargadas ({len(filas)})",
-              tablas=[_tabla("Guías", ["Guía", "OC", "Cliente", "Fecha traslado", "Unidades"], filas)])
+    filas = [[g["id_guia"], datos.folio_pedido(g), datos.oc_vinculada(g), g["cliente_nombre"], g["fecha_traslado"], n(g["und"]),
+              "Salida confirmada" if g["despachada"] else "Pendiente de salida"] for g in guias]
+    tabla = _tabla("Guías", ["Guía", "Pedido", "OC vinculada", "Cliente", "Fecha traslado", "Unidades", "Estado"], filas)
+    tabla["acciones"] = [_descargas_guia(g) for g in guias]
+    return _r(f"Guías registradas ({len(filas)})", tablas=[tabla])
+
+
+def _descargas_guia(guia):
+    return [{"op": op, "guia": guia["id_guia"], "texto": texto}
+            for op, texto in (("pdf", "Descargar guía PDF"), ("excel", "Excel"))]
 
 
 def consultar_pedido(numero_oc: str) -> dict:
-    """Estado de una OC: guías asociadas, fechas de traslado, saldo pendiente por artículo y nivel de alerta.
-    `numero_oc` puede ser '2393', 'OC 2393' o '2026-002393'."""
+    """Estado del pedido, guías, saldo y alertas. Busca por folio PED o por la OC vinculada."""
     hoy = config.hoy()
     with conexion() as conn:
         id_orden = datos.resolver_orden(conn, numero_oc)
         if not id_orden:
-            return _r("Pedido no encontrado", nota=f"No existe una OC «{numero_oc}» en la base.")
+            return _r("Pedido no encontrado", nota=f"No se encontró un pedido con la referencia «{numero_oc}».")
         p = next(x for x in datos.cargar_pedidos(conn, hoy) if x["id_orden"] == id_orden)
         repro = conn.execute("SELECT * FROM reprogramaciones WHERE id_orden=%s ORDER BY id", (id_orden,)).fetchall()
     resumen = {
-        "OC": p["id_orden"], "Cliente": p["cliente_nombre"], "Fecha de la orden": p["fecha_orden"],
+        "Pedido comercial": datos.folio_pedido(p) or "Sin folio comercial",
+        "OC del cliente": datos.oc_vinculada(p), "Cliente": p["cliente_nombre"], "Fecha de la OC": p["fecha_orden"],
         "Entrega original": p["fecha_entrega_original"], "Entrega vigente": p["fecha_vigente"],
-        "Estado": p["estado"], "Alerta": p["nivel"] or "Sin alerta", "Saldo pendiente (und)": n(p["saldo_total"]),
+        "Estado": p["estado"], "Despacho": p["despacho"], "Alerta": p["nivel"] or "Sin alerta", "Saldo pendiente (und)": n(p["saldo_total"]),
     }
     vinculo = p.get("trazabilidad_comercial")
     entrega = p.get("datos_entrega") or {}
@@ -110,17 +152,21 @@ def consultar_pedido(numero_oc: str) -> dict:
                     "Horario de recepción": entrega.get("ventana") or "Por confirmar",
                     "Entrega vigente": p["fecha_vigente"] or "Por confirmar"})
     if vinculo:
-        resumen.update({"OC del cliente": vinculo["oc_ref"], "Pedido comercial": vinculo["pedido_comercial"],
-                        "Cotización de origen": f"{vinculo['cotizacion']}-v{vinculo['version']}"})
+        resumen["Cotización de origen"] = f"{vinculo['cotizacion']}-v{vinculo['version']}"
     tablas = [_tabla("Saldo por artículo", ["ID", "Descripción", "Pedido", "Despachado", "Saldo"],
                      [[s["id_producto"], s["descripcion"], n(s["pedido"]), n(s["despachado"]), n(s["saldo"])] for s in p["saldo"]])]
-    if p["guias"]:
-        tablas.append(_tabla("Guías", ["Guía", "Fecha traslado", "Artículos"],
-                             [[g["id_guia"], g["fecha_traslado"], _resumen_items(g["items"])] for g in p["guias"]]))
+    guias = p["guias"] + ([p["guia_pendiente"]] if p["guia_pendiente"] else [])
+    if guias:
+        tablas.append(_tabla("Guías", ["Guía", "Fecha traslado", "Artículos", "Estado"],
+                             [[g["id_guia"], g["fecha_traslado"], _resumen_items(g["items"]),
+                               "Salida confirmada" if g["despachada"] else "Pendiente de salida"] for g in guias]))
+        tablas[-1]["acciones"] = [_descargas_guia(g) for g in guias]
     if repro:
         tablas.append(_tabla("Reprogramaciones", ["Fecha nueva", "Acordó", "Cuándo", "Motivo", "Origen"],
                              [[r["fecha_nueva"], r["acordado_por"], r["fecha_acuerdo"], r["motivo"], r["origen"]] for r in repro]))
-    return _r(f"Pedido {p['id_orden']}", resumen=resumen, tablas=tablas)
+    titulo = f"Pedido {datos.folio_pedido(p)}" if datos.folio_pedido(p) else "Pedido sin folio comercial"
+    nota = None if datos.tiene_pedido_para_despacho(p) else "Comercial debe confirmar el pedido vinculado a esta OC para habilitar el despacho."
+    return {**_r(titulo, resumen=resumen, tablas=tablas, nota=nota), "acciones": _acciones_pedido(p)}
 
 
 def ver_alertas() -> dict:
@@ -155,9 +201,9 @@ def agenda_del_dia() -> dict:
         for p in sorted(lista, key=lambda x: (x["cliente_nombre"] or "", x["fecha_vigente"] or date.max)):
             con = [s for s in p["saldo"] if s["despachado"] > 0 and s["saldo"] <= 0]
             faltan = [s for s in p["saldo"] if s["saldo"] > 0]
-            filas.append([p["cliente_nombre"], p["id_orden"], p["fecha_vigente"],
+            filas.append([datos.folio_pedido(p), datos.oc_vinculada(p), p["cliente_nombre"], p["fecha_vigente"],
                           _resumen_items(con) if con else "—", _resumen_items(faltan)])
-        return _tabla(titulo, ["Cliente", "OC", "Fecha", "Ya con guía", "Falta despachar"], filas) if filas else None
+        return _tabla(titulo, ["Pedido", "OC vinculada", "Cliente", "Fecha", "Ya con guía", "Falta despachar"], filas) if filas else None
 
     grupos = [
         ("Atrasados", [p for p in abiertos if p["fecha_vigente"] and p["fecha_vigente"] < hoy]),
@@ -281,15 +327,16 @@ def riesgo_de_pedido(numero_oc: str) -> dict:
     with conexion() as conn:
         id_orden = datos.resolver_orden(conn, numero_oc)
         if not id_orden:
-            return _r("Pedido no encontrado", nota=f"No existe una OC «{numero_oc}».")
+            return _r("Pedido no encontrado", nota=f"No se encontró un pedido con la referencia «{numero_oc}».")
         pedidos = datos.cargar_pedidos(conn, hoy)
         inv = datos.cargar_inventario(conn)
     p = next(x for x in pedidos if x["id_orden"] == id_orden)
     riesgos = calcular_riesgo(pedidos, inv, p, hoy)
     filas = [[r["id_producto"], r["descripcion"], n(r["saldo"]), n(r["disponible"]), r["resultado"],
               r["fecha_limite"], r["llegada"], r["proveedor"], r["alterno"]] for r in riesgos]
-    return _r(f"Riesgo del pedido {id_orden}",
-              resumen={"Entrega vigente": p["fecha_vigente"], "Estado": p["estado"]},
+    return _r("Riesgo del pedido",
+              resumen={"Pedido": datos.folio_pedido(p) or "Sin folio comercial", "OC vinculada": datos.oc_vinculada(p),
+                       "Entrega vigente": p["fecha_vigente"], "Estado": p["estado"]},
               tablas=[_tabla("Artículos con saldo", ["ID", "Descripción", "Saldo", "Disponible", "Resultado",
                                                       "Fecha límite de compra", "Llegada más temprana", "Proveedor", "Alterno"], filas)]
               if filas else None,
@@ -326,12 +373,14 @@ def compras_en_transito() -> dict:
         filas = conn.execute(
             """SELECT c.*, p.nombre FROM compras_proveedor c JOIN proveedores p ON p.ruc=c.ruc_proveedor
                WHERE c.fecha_recepcion IS NULL ORDER BY c.fecha_prometida""").fetchall()
-    out = [[c["id_compra"], c["nombre"], f"{c['id_producto']} {c['descripcion']}", n(c["cantidad"]), c["fecha_compra"],
+    out = [[c["id_compra"], c["id_orden"] or "—", c["nombre"], f"{c['id_producto']} {c['descripcion']}", n(c["cantidad"]), c["fecha_compra"],
             c["fecha_prometida"], max((hoy - c["fecha_prometida"]).days, 0) or "—"] for c in filas]
     atrasadas = sum(1 for c in filas if c["fecha_prometida"] < hoy)
-    return _r(f"Compras en tránsito ({len(out)}; {atrasadas} atrasadas)", tablas=[
-        _tabla("Compras sin recepción", ["Compra", "Proveedor", "Artículo", "Cant.", "Comprada", "Prometida", "Días de atraso"], out)] if out else None,
-        nota=None if out else "No hay compras en tránsito.")
+    tabla = _tabla("Compras sin recepción", ["Compra", "OC", "Proveedor", "Artículo", "Cant.", "Comprada",
+                                            "Prometida", "Días de atraso"], out)
+    tabla["acciones"] = [[{"op": "recepcion", "compra": c["id_compra"], "texto": "Registrar recepción"}] for c in filas]
+    return _r(f"Compras en tránsito ({len(out)}; {atrasadas} atrasadas)", tablas=[tabla] if out else None,
+              nota=None if out else "No hay compras en tránsito.")
 
 
 def desempeno_proveedores() -> dict:
@@ -446,13 +495,14 @@ def lista_contingencia() -> dict:
 
 # Lista que se entrega a OpenAI (solo lectura)
 HERRAMIENTAS = [
-    listar_pedidos, listar_guias, consultar_pedido, ver_alertas, agenda_del_dia, consultar_producto,
+    listar_pedidos, listar_guias, cola_despacho, consultar_pedido, ver_alertas, agenda_del_dia, consultar_producto,
     stock_bajo, riesgo_de_pedido, reposicion_por_proveedor, compras_en_transito, desempeno_proveedores,
     calidad_de_datos, indicadores_servicio, consulta_disponibilidad, lista_contingencia,
 ]
 
 # Tags (botones) -> función
 TAGS = {
+    "generar_guias": cola_despacho, "riesgo": riesgo_de_pedido,
     "pedidos": listar_pedidos, "guias": listar_guias, "alertas": ver_alertas, "agenda": agenda_del_dia,
     "stock_bajo": stock_bajo, "reposicion": reposicion_por_proveedor, "transito": compras_en_transito,
     "contingencia": lista_contingencia, "pedido": consultar_pedido, "producto": consultar_producto,

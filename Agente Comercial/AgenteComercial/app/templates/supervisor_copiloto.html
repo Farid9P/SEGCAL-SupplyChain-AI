@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block titulo %}Copiloto supervisor{% endblock %}
+{% block contenido %}
+<h1>Copiloto de supervisión SEGCAL</h1>
+<p>Elige una opción rápida o escribe tu consulta. Cada decisión sobre un escalamiento queda registrada.</p>
+
+<section class="tarjeta chat" aria-label="Copiloto de supervisión">
+  <div class="mensajes" role="log" aria-live="polite">
+    {% for m in mensajes %}
+    <div class="burbuja {{ m.rol }}">
+      <span class="autor">{{ 'Supervisor' if m.rol == 'supervisor' else 'Copiloto' }}</span>
+      <p>{{ m.texto }}</p>
+    </div>
+    {% endfor %}
+    <span id="ultimo"></span>
+  </div>
+
+  <div class="controles">
+    {% if op.botones %}
+    <form method="post" action="{{ url_for('supervisor_copiloto_enviar') }}" data-typing="true">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <fieldset class="opciones-copiloto">
+        <legend>Opciones rápidas</legend>
+        <div class="botones">{% for accion, etiqueta in op.botones %}<button class="chip" type="submit" name="accion" value="{{ accion }}">{{ etiqueta }}</button>{% endfor %}</div>
+      </fieldset>
+    </form>
+    {% endif %}
+    <form method="post" action="{{ url_for('supervisor_copiloto_enviar') }}" class="entrada" autocomplete="off" data-typing="true">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="solo-lector" for="texto-supervisor">Escribe tu consulta o instrucción</label>
+      <input id="texto-supervisor" type="text" name="texto" maxlength="300" placeholder="{{ op.texto }}" aria-label="Escribe tu consulta o instrucción">
+      <button type="submit" class="primario">Enviar</button>
+    </form>
+  </div>
+
+  {% if cliente_id %}
+  <section class="tarjeta" aria-label="Acciones del cliente seleccionado">
+    <h2>Atención del cliente seleccionado</h2>
+    <p>Sube una cotización de referencia o una OC del cliente al expediente. Para editar datos legales y revisar documentos guardados, abre su ficha.</p>
+    <form method="post" action="{{ url_for('supervisor_copiloto_documentos') }}" enctype="multipart/form-data" class="pdf-contacto" data-typing="true">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Tipo de documento
+        <select name="tipo_documento" required><option value="">Selecciona el tipo</option><option value="OC_CLIENTE">OC del cliente</option><option value="COTIZACION">Cotización de referencia</option></select>
+      </label>
+      <label>Adjunta un PDF digital<input type="file" name="documento_pdf" accept="application/pdf,.pdf" required></label>
+      <button type="submit" class="secundario">Adjuntar al cliente seleccionado</button>
+      <small>Hasta 2 MB y 6 páginas. Este adjunto se procesa localmente. La descarga de documentos sigue en la ficha.</small>
+    </form>
+    <p><a class="secundario enlace-boton" href="{{ url_for('trab_contacto', cli_id=cliente_id) }}">Abrir ficha del cliente</a></p>
+  </section>
+  {% endif %}
+
+  <form method="post" action="{{ url_for('supervisor_copiloto_reiniciar') }}" class="chat-reiniciar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="enlace-oscuro">Reiniciar chat</button>
+  </form>
+</section>
+{% endblock %}

@@ -11,12 +11,12 @@
 {% if filas %}
 <div class="tabla-ancha"><table>
   <caption class="solo-lector">Clientes registrados</caption>
-  <thead><tr><th>Empresa</th><th>RUC</th><th>Dirección</th><th>Teléfono</th><th>Representante</th><th class="der">Cotiz.</th><th class="der">Pedidos</th><th class="der">Escal. abiertos</th><th>Estado</th><th></th></tr></thead>
+  <thead><tr><th>Empresa</th><th>RUC</th><th>Dirección</th><th>Teléfono</th><th>Representante</th><th class="der">Cotizaciones totales</th><th class="der">Pedidos totales</th><th class="der">Pedidos este mes</th><th class="der">Escal. abiertos</th><th>Estado</th><th></th></tr></thead>
   <tbody>
   {% for c in filas %}
     <tr><td><strong>{{ c.empresa }}</strong>{% if c.es_visitante %} <span class="etiqueta alternativa_pendiente">visitante</span>{% elif c.sintetico %} <span class="etiqueta supersedida">demo</span>{% endif %}<br><small>{{ c.email }}</small></td>
       <td>{{ c.ruc }}</td><td>{{ c.direccion }}</td><td>{{ c.telefono }}</td><td>{{ c.representante }}</td>
-      <td class="der">{{ c.n_cot }}</td><td class="der">{{ c.n_ped }}</td><td class="der">{{ c.n_esc }}</td>
+      <td class="der">{{ c.n_cot }}</td><td class="der">{{ c.n_ped }}</td><td class="der">{{ c.n_ped_mes }}</td><td class="der">{{ c.n_esc }}</td>
       <td>{{ 'Archivado' if c.archivado else 'Activo' }}</td><td><a href="{{ url_for('trab_contacto', cli_id=c.id) }}">Ver</a></td></tr>
   {% endfor %}
   </tbody></table></div>

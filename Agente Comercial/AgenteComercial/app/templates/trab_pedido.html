@@ -4,7 +4,15 @@
 <p class="migas"><a href="{{ url_for('trab_pedidos') }}">← Pedidos</a></p>
 <h1>Pedido SEGCAL {{ p.codigo }} <span class="etiqueta {{ p.estado | lower }}">{{ p.estado | estado }}</span></h1>
 <p class="acciones"><a class="primario enlace-boton" href="{{ url_for('descargar_pedido_pdf', ped_id=p.pedido_id) }}">Descargar pedido PDF</a>
-  <a class="secundario enlace-boton" href="{{ url_for('descargar_ot_segcal_pdf', ped_id=p.pedido_id) }}">Descargar OT SEGCAL</a></p>
+  <a class="secundario enlace-boton" href="{{ url_for('descargar_oc_segcal_pdf', ped_id=p.pedido_id) }}">Descargar OC SEGCAL</a></p>
+{% with tipo_correo='PEDIDO', objeto_correo=p.pedido_id %}{% include "_historial_correo.html" %}{% endwith %}
+{% if p.logistica %}
+<section class="tarjeta">
+  <h2>Estado logístico</h2>
+  <p>{{ p.logistica.estado | lower | replace('_',' ') | capitalize }}</p>
+  {% include "_guias_despacho.html" %}
+</section>
+{% endif %}
 <section class="tarjeta">
   <dl class="datos">
     <dt>Cliente</dt><dd><a href="{{ url_for('trab_contacto', cli_id=p.cliente.id) }}">{{ p.cliente.empresa }}</a> · RUC {{ p.cliente.ruc }}</dd>
@@ -17,6 +25,8 @@
     <dt>Dirección acordada</dt><dd>{{ p.entrega.direccion or 'Por confirmar' }}</dd>
     <dt>Fecha acordada al registrar</dt><dd>{{ p.entrega.fecha | fecha if p.entrega.fecha else 'Por confirmar' }}</dd>
     <dt>Horario de recepción</dt><dd>{{ p.entrega.ventana or 'Por confirmar' }}</dd>
+    {% if p.fecha_limite_inicial %}<dt>Plazo inicial para KPI</dt><dd>{{ p.fecha_limite_inicial | fecha }}</dd>{% endif %}
+    {% if p.fecha_entrega_real %}<dt>Entrega confirmada por Logística</dt><dd>{{ p.fecha_entrega_real | fecha }}</dd>{% endif %}
     {% if p.motivo %}<dt>Motivo</dt><dd>{{ p.motivo }}</dd>{% endif %}
   </dl>
 </section>

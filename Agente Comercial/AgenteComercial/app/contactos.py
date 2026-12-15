@@ -1,14 +1,12 @@
 """Gestión controlada de contactos comerciales para los roles internos."""
 import re
 import secrets
-import sqlite3
 from datetime import datetime
 
+from .auth import correo_acceso_en_uso, guardar_correo_cliente
 from .bitacora import registrar
 from .db import transaccion
-from .seguridad import hashear
-
-_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+from .seguridad import EMAIL_RE, hashear
 
 
 def _texto(datos, campo, minimo, maximo, mensaje, errores):
@@ -34,7 +32,7 @@ def _validar_operativos(datos):
 
     correo = datos.get("correo")
     correo = correo.strip().lower() if isinstance(correo, str) else ""
-    if correo and (not _EMAIL.match(correo) or len(correo) > 120):
+    if correo and (not EMAIL_RE.fullmatch(correo) or len(correo) > 120):
         errores["correo"] = "Ingresa un correo válido o deja el campo vacío."
     limpio["correo"] = correo[:120]
     return limpio, errores
@@ -69,7 +67,7 @@ def crear(conn, datos, actor, rol, ahora=None):
         errores["telefono"] = "Ingresa un teléfono válido (7 a 15 dígitos)."
     correo = datos.get("correo")
     correo = correo.strip().lower() if isinstance(correo, str) else ""
-    if correo and (not _EMAIL.match(correo) or len(correo) > 120):
+    if correo and (not EMAIL_RE.fullmatch(correo) or len(correo) > 120):
         errores["correo"] = "Ingresa un correo válido o deja el campo vacío."
     if errores:
         return {"ok": False, "errores": errores}
@@ -102,15 +100,25 @@ def actualizar_operativos(conn, cliente_id, datos, actor, rol, ahora=None):
         return {"ok": False, "errores": errores}
     ahora = ahora or datetime.now().replace(microsecond=0)
     with transaccion(conn):
-        fila = conn.execute("SELECT id, es_visitante FROM clientes WHERE id=?", (cliente_id,)).fetchone()
+        fila = conn.execute("SELECT c.id,c.usuario_id,c.sintetico,u.activo,u.email AS correo_base FROM clientes c "
+                            "JOIN usuarios u ON u.id=c.usuario_id WHERE c.id=?", (cliente_id,)).fetchone()
         if not fila:
             return {"ok": False, "motivo": "NO_ENCONTRADO"}
+        correo = limpio["correo"]
+        campos = ["direccion", "telefono", "representante"]
+        if "correo" in datos:
+            if fila["activo"] and (not correo or correo_acceso_en_uso(conn, correo, fila["usuario_id"])):
+                mensaje = ("Ese correo ya está registrado en otra cuenta." if correo
+                           else "Ingresa un correo válido para esta cuenta.")
+                return {"ok": False, "errores": {"correo": mensaje}}
+            guardar_correo_cliente(conn, fila, correo)
+            campos.append("correo")
         conn.execute(
-            "UPDATE clientes SET direccion=?,telefono=?,representante=?,correo_contacto=? WHERE id=?",
-            (limpio["direccion"], limpio["telefono"], limpio["representante"], limpio["correo"], cliente_id),
+            "UPDATE clientes SET direccion=?,telefono=?,representante=? WHERE id=?",
+            (limpio["direccion"], limpio["telefono"], limpio["representante"], cliente_id),
         )
         registrar(conn, actor, "ACTUALIZAR_CONTACTO", f"cliente:{cliente_id}", "OK",
-                  {"campos": ["direccion", "telefono", "representante", "correo"]}, ahora)
+                  {"campos": campos}, ahora)
     return {"ok": True, "cliente_id": cliente_id}
 
 

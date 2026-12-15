@@ -5,7 +5,8 @@
 <h1>Cotización {{ c.codigo }} <span class="etiqueta {{ c.estado | lower }}">{{ c.estado | estado }}</span></h1>
 <p class="acciones"><a class="primario enlace-boton" href="{{ url_for('descargar_cotizacion_pdf', cot_id=c.cotizacion_id) }}">Descargar cotización PDF</a>
   {% if pedido_id %}<a class="secundario enlace-boton" href="{{ url_for('descargar_pedido_pdf', ped_id=pedido_id) }}">Descargar pedido PDF</a>
-  <a class="secundario enlace-boton" href="{{ url_for('descargar_ot_segcal_pdf', ped_id=pedido_id) }}">Descargar OT SEGCAL</a>{% endif %}</p>
+  <a class="secundario enlace-boton" href="{{ url_for('descargar_oc_segcal_pdf', ped_id=pedido_id) }}">Descargar OC SEGCAL</a>{% endif %}</p>
+{% with tipo_correo='COTIZACION', objeto_correo=c.cotizacion_id %}{% include "_historial_correo.html" %}{% endwith %}
 
 {% if c.estado == 'SUPERSEDIDA' and nueva %}
 <p class="aviso atencion">Esta versión fue reemplazada. <a href="{{ url_for('cliente_cotizacion', cot_id=nueva.id) }}">Ver la versión vigente ({{ nueva.version }})</a></p>

@@ -8,7 +8,7 @@
   {% else %}<p class="aviso atencion">Logística no está conectada. La disponibilidad externa no está disponible.</p>{% endif %}
   <a class="secundario enlace-boton" href="{{ url_for('asesor_catalogo', q=q or None, categoria=categoria or None, talla=talla or None, unidad=unidad or None, actualizar_stock=1) }}">Actualizar disponibilidad de todo el catálogo</a>
 </section>
-<p><a class="secundario enlace-boton" href="#solicitudes-reposicion">Solicitar reposición</a></p>
+{% if comercial_reposicion_habilitada %}<p><a class="secundario enlace-boton" href="#solicitudes-reposicion">Solicitar reposición</a></p>{% endif %}
 <form method="get" class="filtros">
   <label>Buscar <input type="search" name="q" value="{{ q }}" maxlength="60" placeholder="producto, código o categoría"></label>
   <label>Categoría <select name="categoria"><option value="">Todas</option>{% for x in categorias %}<option value="{{ x }}" {% if x == categoria %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></label>
@@ -29,7 +29,8 @@
 </table></div>{% else %}<section class="tarjeta"><p>No se encontraron productos con esos filtros.</p></section>{% endif %}
 
 <section class="tarjeta" id="solicitudes-reposicion">
-  <h2>Solicitar reposición</h2>
+  <h2>Reposición comercial</h2>
+  {% if comercial_reposicion_habilitada %}
   <p>Envía a Gerencia una solicitud con el producto, la cantidad requerida y el motivo. La solicitud queda registrada para revisión; no modifica el stock ni se envía automáticamente al agente de Logística.</p>
   <form method="post" action="{{ url_for('asesor_solicitar_reposicion') }}" class="filtros">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -41,6 +42,7 @@
     <button class="primario" type="submit">Enviar solicitud a Gerencia</button>
   </form>
   <p class="nota">Gerencia recibirá un aviso interno y podrá revisar la solicitud en Stock. Esta solicitud no modifica el inventario; el agente de Logística todavía no está conectado para tramitarla automáticamente.</p>
+  {% else %}<p class="nota">La opción de solicitar reposición está apagada por configuración. Puedes seguir consultando el catálogo y la disponibilidad de Logística.</p>{% endif %}
   <h3>Mis solicitudes</h3>
   {% if mis_reposiciones %}<div class="tabla-ancha"><table>
     <thead><tr><th>Solicitud</th><th>Producto</th><th>Cantidad</th><th>Motivo</th><th>Estado</th><th>Fecha</th></tr></thead>

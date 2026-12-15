@@ -57,8 +57,16 @@ const post = (url, data) =>
 // ---------- Render genérico de respuestas de herramientas ----------
 function tabla(t) {
   const ths = t.columnas.map((c) => `<th>${esc(c)}</th>`).join("");
-  const trs = t.filas.map((f) => `<tr>${f.map((v) => `<td>${esc(v ?? "—")}</td>`).join("")}</tr>`).join("");
-  return `<div class="tabla-ancha">${t.titulo ? `<div style="padding:8px 11px 0"><b>${esc(t.titulo)}</b></div>` : ""}<table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
+  const trs = t.filas.map((f, i) => `<tr>${f.map((v) => `<td>${esc(v ?? "—")}</td>`).join("")}${
+    t.acciones ? `<td>${acciones(t.acciones[i])}</td>` : ""}</tr>`).join("");
+  return `<div class="tabla-ancha">${t.titulo ? `<div style="padding:8px 11px 0"><b>${esc(t.titulo)}</b></div>` : ""}<table><thead><tr>${ths}${t.acciones ? "<th>Acciones</th>" : ""}</tr></thead><tbody>${trs}</tbody></table></div>`;
+}
+
+function acciones(lista = []) {
+  return lista.map((a) => ["pdf", "excel"].includes(a.op)
+    ? `<a class="desc" href="api/despacho/guia/${encodeURIComponent(a.guia)}/${a.op}">${esc(a.texto)}</a>`
+    : `<button type="button" class="secundario-verde" data-op="${esc(a.op)}" data-oc="${esc(a.oc)}"
+               data-guia="${esc(a.guia)}" data-compra="${esc(a.compra)}">${esc(a.texto)}</button>`).join(" ");
 }
 
 function renderResp(r) {
@@ -66,6 +74,7 @@ function renderResp(r) {
   if (r.resumen) {
     h += `<div class="kv">${Object.entries(r.resumen).map(([k, v]) => `<b>${esc(k)}</b><span>${esc(v)}</span>`).join("")}</div>`;
   }
+  if (r.acciones?.length) h += `<div class="acciones">${acciones(r.acciones)}</div>`;
   (r.tablas || []).forEach((t) => (h += tabla(t)));
   if (r.descarga) h += `<p><a class="desc" href="${esc(r.descarga.replace(/^\//, ""))}">⬇ Descargar lista de contingencia (Excel)</a></p>`;
   if (r.nota) h += `<div class="nota">${esc(r.nota)}</div>`;
@@ -94,6 +103,7 @@ $("#form-chat").addEventListener("submit", async (e) => {
       burbuja("bot", md(respuesta));
     }
     historial.push({ rol: "usuario", texto }, { rol: "asistente", texto: respuesta });
+    historial = historial.slice(-10);
   } catch (err) {
     espera.remove();
     burbuja("sistema", "⚠ " + esc(err.message));
@@ -111,9 +121,10 @@ document.querySelectorAll("#tags [data-tag]").forEach((b) =>
     const pide = b.dataset.pide;
     let q = "";
     if (pide) {
-      $("#titulo-pedir").textContent = pide === "oc" ? "Consultar orden de compra" : "Consultar producto";
-      $("#lbl-pedir").textContent = pide === "oc" ? "Número de OC (ej. 2393)" : "Producto (ID o descripción)";
+      $("#titulo-pedir").textContent = pide === "oc" ? "Consultar pedido" : "Consultar producto";
+      $("#lbl-pedir").textContent = pide === "oc" ? "Folio del pedido (ej. PED-0001) u OC vinculada" : "Producto (ID o descripción)";
       $("#valor-pedir").value = "";
+      dlgPedir.returnValue = "";
       dlgPedir.showModal();
       const ok = await new Promise((res) =>
         dlgPedir.addEventListener("close", () => res(dlgPedir.returnValue === "ok"), { once: true })
@@ -123,18 +134,27 @@ document.querySelectorAll("#tags [data-tag]").forEach((b) =>
       if (pide === "producto") q = q.split(" — ")[0] === q ? q : q.split(" — ")[1] || q;
     }
 
-    panel.replaceChildren();
+    const contenedor = destino;
+    if (contenedor === panel) panel.replaceChildren();
     const espera = burbujaEscribiendo("Consultando información");
     try {
       const url =
         `api/tag/${tag}` +
         (pide === "oc" ? `?oc=${encodeURIComponent(q)}` : pide === "producto" ? `?producto=${encodeURIComponent(q)}` : "");
       const data = await api(url);
-      if (espera.isConnected) panel.innerHTML = renderResp(data);
+      if (espera.isConnected) {
+        if (contenedor === panel) panel.innerHTML = renderResp(data);
+        else {
+          const resultado = document.createElement("div");
+          resultado.className = "burbuja bot";
+          resultado.innerHTML = renderResp(data);
+          espera.replaceWith(resultado);
+          contenedor.scrollTop = contenedor.scrollHeight;
+        }
+      }
     } catch (err) {
       if (espera.isConnected) {
-        espera.remove();
-        burbuja("sistema", esc(err.message));
+        espera.textContent = err.message;
       }
     }
   })
@@ -336,6 +356,7 @@ dlgMan.addEventListener("click", async (e) => {
       r = await post("api/compras", {
         proveedor: v("cp-prov"),
         producto: v("cp-prod").split(" — ")[0],
+        descripcion: v("cp-prod").split(" — ").slice(1).join(" — "),
         cantidad: v("cp-cant"),
         fecha_prometida: v("cp-fecha"),
       });
@@ -353,9 +374,10 @@ dlgMan.addEventListener("click", async (e) => {
   try {
     const s = await api("api/estado");
     $("#estado").textContent = `${s.hoy}${s.fecha_simulada ? " · Ensayo" : ""} · ${s.pedidos} pedidos`;
+    destino = chat;
     burbuja(
       "bot",
-      "Consulta una OC, el stock de un producto o la agenda de entregas."
+      "Consulta un pedido, el stock de un producto o la agenda de entregas."
     );
   } catch {
     $("#estado").textContent = "Sin conexión con el servidor";
@@ -376,13 +398,13 @@ async function mostrarVista() {
   $("#titulo-vista").textContent = activo.textContent;
   $("#vista-chat").hidden = !asistente;
   panel.hidden = asistente;
-  $("#tags").hidden = asistente;
   destino = asistente ? chat : panel;
   for (const boton of document.querySelectorAll("[data-area]")) {
     boton.hidden = !boton.dataset.area.split(" ").includes(vista);
   }
   panel.replaceChildren();
-  const oc = new URLSearchParams(location.search).get("oc");
+  const parametros = new URLSearchParams(location.search);
+  const oc = parametros.get("pedido") || parametros.get("oc");
   if (vista === "pedidos" && oc) {
     const espera = burbujaEscribiendo("Consultando pedido");
     try {
@@ -392,8 +414,170 @@ async function mostrarVista() {
       if (espera.isConnected) panel.textContent = err.message;
     }
   } else if (!asistente) {
-    $("#tags [data-tag]:not([hidden])")?.click();
+    $("#tags [data-tag]:not([data-pide]):not([hidden])")?.click();
   }
 }
 
 window.addEventListener("hashchange", mostrarVista);
+
+const dialogoOperacion = $("#dlg-operacion");
+const formularioOperacion = $("#form-operacion");
+$("#cerrar-operacion").onclick = () => dialogoOperacion.close();
+
+async function resultadoOperacion(contenedor, tag, aviso) {
+  const respuesta = await api(tag);
+  const html = `<p role="status">${esc(aviso)}</p>` + renderResp(respuesta);
+  if (contenedor === panel) panel.innerHTML = html;
+  else {
+    const tarjeta = document.createElement("div");
+    tarjeta.className = "burbuja bot";
+    tarjeta.innerHTML = html;
+    chat.append(tarjeta);
+    chat.scrollTop = chat.scrollHeight;
+  }
+}
+
+function abrirOperacion(titulo, html, nombreBoton, guardar, actualizar) {
+  $("#titulo-operacion").textContent = titulo;
+  $("#campos-operacion").innerHTML = html;
+  const error = $("#error-operacion");
+  const boton = $("#guardar-operacion");
+  boton.textContent = nombreBoton;
+  boton.hidden = !guardar;
+  boton.disabled = false;
+  error.textContent = "";
+  formularioOperacion.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!guardar || boton.disabled) return;
+    boton.disabled = true;
+    try {
+      const r = await guardar(new FormData(formularioOperacion));
+      dialogoOperacion.close();
+      try { await actualizar(r.mensaje); }
+      catch { alert(r.mensaje); }
+    } catch (e) {
+      error.textContent = e.message;
+    } finally {
+      boton.disabled = false;
+    }
+  };
+  dialogoOperacion.showModal();
+}
+
+async function formularioGuia(oc, actualizar) {
+  const d = await api("api/despacho/formulario?oc=" + encodeURIComponent(oc));
+  const campo = (clave, etiqueta, atributos = "", solo = "") =>
+    `<label data-solo="${solo}">${etiqueta}<input name="${clave}" value="${esc(d[clave])}" ${atributos}></label>`;
+  abrirOperacion("Generar guía del pedido " + oc, `
+    <p>OC vinculada ${esc(d.oc_ref)}</p>
+    <div class="rejilla">
+      ${campo("id_guia", "Folio (opcional para crear un folio interno)", 'maxlength="60"')}
+      ${campo("fecha_traslado", "Fecha prevista de traslado", 'type="date" required')}
+      ${campo("cliente_nombre", "Cliente", "required")}
+      ${campo("cliente_ruc", "RUC del cliente", 'inputmode="numeric" maxlength="11" required')}
+      ${campo("motivo", "Motivo de traslado", "required")}
+      <label>Modalidad<select name="modalidad"><option>Privado</option><option>Público</option></select></label>
+      ${campo("punto_partida", "Dirección de partida", "required")}
+      ${campo("ubigeo_partida", "Ubigeo de partida", 'inputmode="numeric" maxlength="6" required')}
+      ${campo("punto_llegada", "Dirección de llegada", "required")}
+      ${campo("ubigeo_llegada", "Ubigeo de llegada", 'inputmode="numeric" maxlength="6" required')}
+      ${campo("peso_bruto", "Peso bruto en kg", 'type="number" min="0.01" step="any" required')}
+      ${campo("placa", "Placa", "required", "Privado")}
+      ${campo("conductor", "Conductor", "required", "Privado")}
+      ${campo("conductor_dni", "DNI del conductor", 'inputmode="numeric" maxlength="8" required', "Privado")}
+      ${campo("licencia", "Licencia de conducir", "required", "Privado")}
+      ${campo("transportista_ruc", "RUC del transportista", 'inputmode="numeric" maxlength="11" required', "Público")}
+      ${campo("transportista_nombre", "Transportista", "required", "Público")}
+    </div>
+    <div class="tabla-ancha"><table><thead><tr><th>Producto</th><th>Saldo</th><th>Cantidad a enviar</th></tr></thead><tbody>
+    ${d.items.map(i => `<tr><th scope="row">${esc(i.id_producto)} · ${esc(i.descripcion)}</th><td>${esc(i.saldo)}</td>
+      <td><input type="number" name="linea-${i.linea}" min="0" max="${esc(i.saldo)}" step="any" value="${esc(i.saldo)}" required
+             aria-label="Cantidad de ${esc(i.descripcion)}"></td></tr>`).join("")}
+    </tbody></table></div><p>La guía de prueba queda pendiente hasta confirmar la salida.</p>`,
+    "Guardar guía", (datos) => {
+      const cantidades = {};
+      const guia = { oc, cantidades };
+      for (const [k, valor] of datos) {
+        if (k.startsWith("linea-")) cantidades[k.slice(6)] = valor;
+        else guia[k] = valor;
+      }
+      return post("api/despacho/guia", guia);
+    }, actualizar);
+  const modalidad = formularioOperacion.elements.modalidad;
+  const cambiar = () => formularioOperacion.querySelectorAll("[data-solo]:not([data-solo=''])").forEach((campo) => {
+    campo.hidden = campo.dataset.solo !== modalidad.value;
+    campo.querySelector("input").disabled = campo.hidden;
+  });
+  modalidad.addEventListener("change", cambiar);
+  cambiar();
+}
+
+async function formularioFaltantes(oc, actualizar) {
+  const d = await api("api/compras/faltantes?oc=" + encodeURIComponent(oc));
+  const info = tabla({ columnas: ["Producto", "Saldo", "Disponible", "Comprado en tránsito", "Falta comprar"],
+    filas: d.items.map(i => [i.descripcion, i.saldo, i.disponible, i.en_transito, i.faltante]) });
+  const elegibles = d.items.filter(i => i.faltante > 0 && i.proveedores.length);
+  if (!elegibles.length) {
+    const aviso = d.items.some(i => i.faltante > 0) ? "Hay faltantes sin proveedor asociado en el catálogo." : "El stock y las compras en tránsito cubren el saldo.";
+    abrirOperacion("Abastecer pedido " + oc, info + `<p>${aviso}</p>`, "", null);
+    return;
+  }
+  const referencia = crypto.randomUUID();
+  abrirOperacion("Abastecer pedido " + oc, info + `
+    <div class="rejilla">
+      <label>Variante<select name="variante">${elegibles.map((i, n) => `<option value="${n}">${esc(i.id_producto)} · ${esc(i.descripcion)}</option>`).join("")}</select></label>
+      <label>Proveedor<select name="proveedor"></select></label>
+      <label>Cantidad<input type="number" name="cantidad" min="0.00000001" step="any" required></label>
+      <label>Fecha prometida<input type="date" name="fecha_prometida" required></label>
+    </div>`, "Registrar compra", (datos) => {
+    const variante = elegibles[Number(datos.get("variante"))];
+    return post("api/compras", { oc, referencia_operacion: referencia, producto: variante.id_producto,
+      descripcion: variante.descripcion, proveedor: datos.get("proveedor"), cantidad: datos.get("cantidad"),
+      fecha_prometida: datos.get("fecha_prometida") });
+  }, actualizar);
+  const { variante, proveedor, cantidad, fecha_prometida: plazo } = formularioOperacion.elements;
+  const cambiarPlazo = () => { plazo.value = elegibles[Number(variante.value)].proveedores.find(p => p.ruc === proveedor.value).llegada; };
+  const cambiarVariante = () => {
+    const item = elegibles[Number(variante.value)];
+    proveedor.innerHTML = item.proveedores.map(p =>
+      `<option value="${esc(p.ruc)}">${esc(p.nombre)} · ${esc(p.rol)} · ${p.plazo_dias} días</option>`).join("");
+    cantidad.max = cantidad.value = item.faltante;
+    cambiarPlazo();
+  };
+  variante.addEventListener("change", cambiarVariante);
+  proveedor.addEventListener("change", cambiarPlazo);
+  cambiarVariante();
+}
+
+$("#contenido").addEventListener("click", async (e) => {
+  const boton = e.target.closest("button[data-op]");
+  if (!boton || boton.disabled) return;
+  const { op, oc, guia, compra } = boton.dataset;
+  const contenedor = boton.closest("#chat") ? chat : panel;
+  const tag = oc ? "api/tag/pedido?oc=" + encodeURIComponent(oc) : "api/tag/transito";
+  const actualizar = (texto) => resultadoOperacion(contenedor, tag, texto);
+  boton.disabled = true;
+  try {
+    if (op === "generar") await formularioGuia(oc, actualizar);
+    if (op === "faltantes") await formularioFaltantes(oc, actualizar);
+    if (op === "despachado" || op === "recepcion") {
+      const salida = op === "despachado";
+      const hoy = esc((await api("api/estado")).fecha_real);
+      abrirOperacion(salida ? "Confirmar salida del pedido " + oc : "Recibir compra " + compra,
+        (salida ? `<p>Guía ${esc(guia)}</p>` : "") +
+        `<label>Fecha efectiva<input type="date" name="fecha" value="${hoy}" max="${hoy}" required></label>`,
+        salida ? "Confirmar despacho" : "Confirmar recepción", (datos) => salida
+          ? post("api/despacho/despachado", { oc, id_guia: guia, fecha: datos.get("fecha") })
+          : post("api/compras/recepcion", { id_compra: compra, fecha: datos.get("fecha") }), actualizar);
+    }
+    if (["despachar", "quitar", "anular"].includes(op)) {
+      if (op === "anular" && !confirm("¿Anular la guía pendiente " + guia + "?")) return;
+      const r = await post("api/despacho/" + op, { oc, id_guia: guia });
+      await actualizar(r.mensaje);
+    }
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    boton.disabled = false;
+  }
+});

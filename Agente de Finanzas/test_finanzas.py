@@ -81,14 +81,51 @@ class FinanzasTests(unittest.TestCase):
             listado = respuesta.get_data(as_text=True)
             self.assertEqual(respuesta.request.path, "/")
             self.assertIn("Expedientes despachados", listado)
-            self.assertIn('href="/pedidos/2026-002398"', listado)
-            self.assertIn('href="/pedidos/2026-002399"', listado)
+            self.assertIn('href="/pedidos/PED-2398"', listado)
+            self.assertIn('href="/pedidos/PED-2399"', listado)
+            self.assertIn("OC vinculada", listado)
             self.assertNotIn("Conformidad del cliente", listado)
             consultar_expediente.assert_not_called()
-            elegido = self.client.get("/pedidos/2026-002399").get_data(as_text=True)
+            elegido = self.client.get("/pedidos/PED-2399").get_data(as_text=True)
             consultar_expediente.assert_called_once_with("2026-002399")
-            self.assertIn("Orden 2026-002399", elegido)
+            self.assertIn("Pedido PED-2399", elegido)
             self.assertIn("Volver a expedientes despachados", elegido)
+        por_pedido = self.client.get("/?q=ped-2399").get_data(as_text=True)
+        self.assertIn("PED-2399", por_pedido)
+        self.assertNotIn("PED-2398", por_pedido)
+        self.assertEqual(self.client.get("/pedidos/2026-002399").status_code, 200)
+
+    def test_asistente_usa_datos_locales_y_atajos_sin_ia(self):
+        with patch("sie_documentos.responder_asistente", return_value="Consulta simulada.") as ia:
+            atajo = self.client.post("/asistente", data={"csrf": self.token, "tema": "banco"}).get_data(as_text=True)
+            self.assertIn("selecciona un movimiento pendiente", atajo)
+            ia.assert_not_called()
+            pregunta = self.client.post("/asistente", data={"csrf": self.token, "pregunta": "Estado del pedido PED-2398"})
+            self.assertIn("tiene despacho sincronizado y aún no tiene factura registrada", pregunta.get_data(as_text=True))
+            ia.assert_not_called()
+            otra = self.client.post("/asistente", data={"csrf": self.token, "pregunta": "¿Qué puedo hacer aquí?"})
+            self.assertIn("Consulta simulada.", otra.get_data(as_text=True))
+            ia.assert_called_once()
+
+    def test_asistente_explica_el_bloqueo_del_pedido_con_la_evaluacion_local(self):
+        with patch("sie_documentos.responder_asistente") as ia:
+            respuesta = self.client.post("/asistente", data={
+                "csrf": self.token, "pregunta": "¿Por qué no puedo facturar el pedido PED-2398?",
+            }).get_data(as_text=True)
+            self.assertIn("Falta registrar la conformidad del cliente", respuesta)
+            ia.assert_not_called()
+
+    def test_asistente_responde_factura_y_explica_despacho_ausente(self):
+        self.conformidad()
+        self.facturar()
+        for pregunta, esperado in (
+            ("¿Cuándo vence la factura FACT-DEMO-01?", "Vencimiento: 2026-12-25"),
+            ("¿Dónde está la factura de la OC 990009?", "pulsa «Sincronizar despachos»"),
+        ):
+            with self.subTest(pregunta=pregunta):
+                respuesta = self.client.post("/asistente", data={"csrf": self.token, "pregunta": pregunta})
+                self.assertEqual(respuesta.status_code, 200)
+                self.assertIn(esperado, respuesta.get_data(as_text=True))
 
     def test_normal_registra_factura_y_saldo_una_vez(self):
         listo = self.conformidad().get_data(as_text=True)

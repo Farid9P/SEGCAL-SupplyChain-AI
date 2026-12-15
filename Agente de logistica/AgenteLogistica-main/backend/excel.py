@@ -117,7 +117,7 @@ def excel_guia(d: dict) -> bytes:
         _celda(ws, i, 3, d.get("cliente_ruc"), "cliente_ruc" in cab, texto=True)
         _celda(ws, i, 4, d.get("cliente_nombre"), "cliente_nombre" in cab)
         _celda(ws, i, 5, it["id_producto"], "id_producto" in dud, texto=True)
-        _celda(ws, i, 6, int(round(float(it["cantidad"]))), "cantidad" in dud, formato="0")
+        _celda(ws, i, 6, float(it["cantidad"]), "cantidad" in dud, formato="0.########")
         _celda(ws, i, 7, it.get("unidad"), "unidad" in dud)
         _celda(ws, i, 8, it["descripcion"], "descripcion" in dud, ajustar=True)
         _celda(ws, i, 9, reglas.a_fecha(d.get("fecha_traslado")), "fecha_traslado" in cab, formato="DD/MM/YYYY")
@@ -129,6 +129,11 @@ def excel_guia(d: dict) -> bytes:
         "FECHA ENTREGA = fecha de inicio de traslado.",
         "Celdas en amarillo: datos dudosos, no legibles o sin número de OC único; verificar contra la guía original.",
     ]
+    if "despachada" in d:
+        notas.append("Estado: " + ("Salida confirmada" if d["despachada"] else "Pendiente de salida"))
+    if d.get("pedido_comercial"):
+        notas.extend((f"Pedido comercial: {d['pedido_comercial']}", f"OC vinculada: {d['oc_ref']}"))
+    notas.extend(f"{etiqueta}: {valor}" for etiqueta, valor in d.get("datos_traslado", ()))
     for n in notas:
         ws.cell(row=r, column=1, value=n).font = NOTA
         r += 1

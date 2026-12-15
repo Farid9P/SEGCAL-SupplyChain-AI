@@ -1,17 +1,23 @@
 {% extends "base.html" %}
 {% block titulo %}Editar contacto · {{ cliente.empresa }}{% endblock %}
 {% block contenido %}
-<p class="migas"><a href="{{ url_for('asesor_clientes') }}">← Directorio</a> · <a href="{{ url_for('asesor_atender_cliente', cliente_id=cliente.id) }}">Atención comercial</a></p>
+<p class="migas"><a href="{{ url_for('asesor_clientes') }}">← Directorio</a> ·
+  {% if usuario.rol == 'supervisor' %}<a href="{{ url_for('trab_contacto', cli_id=cliente.id) }}">Ficha del cliente</a>
+  {% else %}<a href="{{ url_for('asesor_atender_cliente', cliente_id=cliente.id) }}">Atención comercial</a>{% endif %}</p>
 <h1>Editar contacto</h1>
 <section class="tarjeta">
   <h2>{{ cliente.empresa }}</h2>
-  <p>El asesor puede mantener los datos operativos de contacto. La razón social y el RUC solo los puede corregir el supervisor desde la ficha del cliente.</p>
+  {% if usuario.rol == 'supervisor' %}<p>La razón social y el RUC se corrigen desde la ficha del cliente.</p>
+  {% else %}<p>Gerencia puede corregir la razón social y el RUC desde la ficha del cliente.</p>{% endif %}
   <dl class="datos"><dt>Razón social</dt><dd>{{ cliente.empresa }}</dd><dt>RUC</dt><dd>{{ cliente.ruc }}</dd></dl>
   <form method="post" class="formulario-contacto">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Representante <input name="representante" value="{{ cliente.representante }}" required minlength="2" maxlength="100"></label>
     <label>Teléfono <input name="telefono" value="{{ cliente.telefono }}" required maxlength="20"></label>
-    <label>Correo de contacto <input name="correo" type="email" value="{{ cliente.email }}" maxlength="120"></label>
+    <label>Correo electrónico
+      <input name="correo" type="email" value="{{ cliente.email }}" maxlength="120"{% if cliente.cuenta_activa %} required{% endif %}>
+      {% if cliente.cuenta_activa %}<small>El cliente usa esta dirección para entrar y recibir sus documentos.</small>{% endif %}
+    </label>
     <label>Dirección <input name="direccion" value="{{ cliente.direccion }}" required minlength="5" maxlength="200"></label>
     <button class="primario" type="submit">Guardar datos de contacto</button>
   </form>

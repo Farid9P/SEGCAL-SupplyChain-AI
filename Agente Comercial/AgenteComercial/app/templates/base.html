@@ -23,9 +23,10 @@
       {% if usuario.rol == 'cliente' %}<a class="campana" href="{{ url_for('cliente_notificaciones') }}" aria-label="Notificaciones{% if n_notificaciones %}, {{ n_notificaciones }} sin leer{% endif %}" title="Notificaciones"><span aria-hidden="true">&#128276;</span>{% if n_notificaciones %}<span class="contador">{{ n_notificaciones }}</span>{% endif %}</a>{% elif usuario.rol in ('asesor','supervisor') %}<a class="campana" href="{{ url_for('notificaciones_internas_lista') }}" aria-label="Avisos internos{% if n_notificaciones_internas %}, {{ n_notificaciones_internas }} sin leer{% endif %}" title="Avisos internos"><span aria-hidden="true">&#128276;</span>{% if n_notificaciones_internas %}<span class="contador">{{ n_notificaciones_internas }}</span>{% endif %}</a>{% endif %}
       <span class="quien">{{ usuario.email }} <em class="rol">{{ usuario.rol }}</em></span>
       {% if perfiles_demo %}{% include "_selector_perfiles.html" %}{% endif %}
+      <a class="ayuda-icono" href="{{ url_for('ayuda_cuenta') }}" aria-label="Ayuda de la cuenta" title="Ayuda de la cuenta"{% if request.endpoint == 'ayuda_cuenta' %} aria-current="page"{% endif %}>?</a>
       <form method="post" action="{{ url_for('logout') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="enlace" type="submit">Salir</button>
+        <button class="enlace" type="submit">{{ 'Continuar como visitante' if perfiles_demo and flujo_clientes_activo else 'Salir' }}</button>
       </form>
     </div>
     {% else %}
@@ -36,6 +37,7 @@
       {% endif %}
       {% if perfiles_demo %}
       {% include "_selector_perfiles.html" %}
+      <a class="enlace" href="{{ url_for('login', cuenta=1) }}">Entrar con mi cuenta</a>
       {% else %}
       <a class="enlace" href="{{ url_for('login') }}">Iniciar sesión</a>
       {% endif %}
@@ -68,12 +70,16 @@
   {% endif %}
   {% if usuario and usuario.rol == 'asesor' %}
   <nav class="menu" aria-label="Menú del asesor">
+    <a href="{{ url_for('asistente_equipo') }}" {% if request.endpoint == 'asistente_equipo' %}class="activo" aria-current="page"{% endif %}>Asistente</a>
     {% if flujo_asesor_activo %}
-    <details class="menu-grupo{% if request.endpoint and request.endpoint.startswith(('asesor_clientes', 'asesor_copiloto')) %} grupo-activo{% endif %}" {% if request.endpoint and request.endpoint.startswith(('asesor_clientes', 'asesor_copiloto')) %}open{% endif %}>
-      <summary>Clientes y atención <span class="menu-flecha" aria-hidden="true">▾</span></summary>
+    <a href="{{ url_for('asesor_copiloto') }}" {% if request.endpoint == 'asesor_copiloto' %}class="activo" aria-current="page"{% endif %}>Inicio</a>
+    <a href="{{ url_for('asesor_chat_selector') }}" {% if request.endpoint in ('asesor_chat_selector', 'asesor_atender_cliente') %}class="activo" aria-current="page"{% endif %}>Chat del asesor</a>
+    <a href="{{ url_for('asesor_gestion_manual') }}" {% if request.endpoint in ('asesor_gestion_manual', 'asesor_documentos_cliente', 'asesor_consultar_finanzas') %}class="activo" aria-current="page"{% endif %}>Gestión manual</a>
+    {% set clientes_activo = request.endpoint and request.endpoint.startswith(('asesor_clientes', 'asesor_editar_contacto', 'asesor_mensaje')) %}
+    <details class="menu-grupo{% if clientes_activo %} grupo-activo{% endif %}" {% if clientes_activo %}open{% endif %}>
+      <summary>Clientes <span class="menu-flecha" aria-hidden="true">▾</span></summary>
       <div class="menu-submenu">
         <a href="{{ url_for('asesor_clientes') }}" {% if request.endpoint and request.endpoint.startswith('asesor_clientes') %}class="activo" aria-current="page"{% endif %}>Directorio de clientes</a>
-        <a href="{{ url_for('asesor_copiloto') }}" {% if request.endpoint and request.endpoint.startswith('asesor_copiloto') %}class="activo" aria-current="page"{% endif %}>Copiloto asesor</a>
         {% if flujo_clientes_activo %}<a href="{{ url_for('asesor_mensajes') }}" {% if request.endpoint and request.endpoint.startswith('asesor_mensaje') %}class="activo" aria-current="page"{% endif %}>Mensajes de clientes{% if n_mensajes_asesor %}<span class="contador">{{ n_mensajes_asesor }}</span>{% endif %}</a>{% endif %}
       </div>
     </details>
@@ -93,7 +99,9 @@
   {% endif %}
   {% if usuario and usuario.rol == 'supervisor' %}
   <nav class="menu" aria-label="Menú del supervisor">
+    <a href="{{ url_for('asistente_equipo') }}" {% if request.endpoint == 'asistente_equipo' %}class="activo" aria-current="page"{% endif %}>Asistente</a>
     <a href="{{ url_for('trabajador_inicio') }}" {% if request.endpoint and request.endpoint.startswith('trabajador_inicio') %}class="activo" aria-current="page"{% endif %}>Inicio</a>
+    <a href="{{ url_for('supervisor_copiloto') }}" {% if request.endpoint and request.endpoint.startswith('supervisor_copiloto') %}class="activo" aria-current="page"{% endif %}>Copiloto supervisor</a>
     <details class="menu-grupo{% if request.endpoint and request.endpoint.startswith(('asesor_clientes', 'trab_contactos')) %} grupo-activo{% endif %}" {% if request.endpoint and request.endpoint.startswith(('asesor_clientes', 'trab_contactos')) %}open{% endif %}>
       <summary>Clientes <span class="menu-flecha" aria-hidden="true">▾</span></summary>
       <div class="menu-submenu">

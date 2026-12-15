@@ -26,14 +26,14 @@
       <td class="der">{{ f.fisico }}</td><td class="der">{{ f.separado }}</td>
       <td class="der">{% if f.disponible <= 0 %}<span class="etiqueta agotado">Agotado</span>{% elif f.disponible <= umbral %}<span class="etiqueta alternativa_pendiente">{{ f.disponible }} · bajo</span>{% else %}{{ f.disponible }}{% endif %}</td>
       <td class="der">{% if f.stock_logistica.estado == 'DISPONIBLE' %}{{ f.stock_logistica.disponible }}{% elif f.stock_logistica.estado == 'AGOTADO' %}<span class="etiqueta agotado">0 · agotado</span>{% elif f.stock_logistica.fuente == 'SIN_MAPEO' %}<span class="nota">Sin equivalencia</span>{% else %}<span class="nota">No disponible</span>{% endif %}{% if f.stock_logistica.cache %}<small> · caché</small>{% endif %}</td>
-      <td><form method="post" action="{{ url_for('trab_reponer') }}" class="en-linea">
+      <td>{% if comercial_reposicion_habilitada %}<form method="post" action="{{ url_for('trab_reponer') }}" class="en-linea">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="sku" value="{{ f.sku }}">
         <input type="number" name="cantidad" min="1" step="1" aria-label="Cantidad solicitada para {{ f.sku }}" required>
         <input type="text" name="motivo" maxlength="300" aria-label="Motivo de reposición para {{ f.sku }}" placeholder="Motivo (opcional)">
-        <button class="secundario-azul" type="submit">Solicitar reposición</button></form></td></tr>
+        <button class="secundario-azul" type="submit">Solicitar reposición</button></form>{% else %}<span class="nota">Desactivada</span>{% endif %}</td></tr>
   {% endfor %}
   </tbody></table></div>
-<p class="nota">{{ filas | length }} producto(s). La solicitud queda registrada para seguimiento de Logística. El envío al agente requiere conexión con el Orquestador; el inventario no cambia hasta confirmar la recepción.</p>
+<p class="nota">{{ filas | length }} producto(s). {% if comercial_reposicion_habilitada %}La solicitud queda registrada para seguimiento de Logística. El envío al agente requiere conexión con el Orquestador; el inventario no cambia hasta confirmar la recepción.{% else %}Las solicitudes de reposición están apagadas por configuración; las existencias se muestran para consulta.{% endif %}</p>
 {% else %}<section class="tarjeta"><p>No hay productos con ese criterio.</p></section>{% endif %}
 
 <section class="tarjeta" id="solicitudes-reposicion"><h2>Solicitudes de reposición</h2>

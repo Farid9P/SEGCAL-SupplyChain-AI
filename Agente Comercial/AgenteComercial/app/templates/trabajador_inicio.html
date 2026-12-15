@@ -11,6 +11,16 @@
   <div class="cifra {% if r.agotados %}alerta{% endif %}"><strong>{{ r.agotados }}</strong><span>productos agotados</span></div>
 </section>
 
+<section class="tarjeta">
+  <h2>Cumplimiento de entregas</h2>
+  <div class="resumen">
+    <div class="cifra"><strong>{{ r.kpis_entrega.a_tiempo }}</strong><span>Entregas a tiempo</span></div>
+    <div class="cifra {% if r.kpis_entrega.tarde %}alerta{% endif %}"><strong>{{ r.kpis_entrega.tarde }}</strong><span>Entregas fuera de plazo</span></div>
+    <div class="cifra"><strong>{{ r.kpis_entrega.pendientes }}</strong><span>Pedidos confirmados con plazo pendientes</span></div>
+  </div>
+  <p class="nota">{% if r.kpis_entrega.porcentaje_a_tiempo is not none %}Cumplimiento: {{ r.kpis_entrega.porcentaje_a_tiempo }}% sobre {{ r.kpis_entrega.evaluados }} entregas con fecha inicial y fecha real.{% else %}Aún no hay fechas suficientes para calcular el porcentaje de cumplimiento.{% endif %} La medición usa el primer plazo registrado aunque luego se reprograme.</p>
+</section>
+
 {% if r.solicitudes_web %}
 <section class="tarjeta"><h2>Solicitudes web pendientes</h2><p>Visitantes dejaron productos y sus datos de contacto. Revisa la solicitud y confirma disponibilidad y precios antes de responder.</p><a class="primario enlace-boton" href="{{ url_for('trab_solicitudes_web') }}">Revisar solicitudes</a></section>
 {% endif %}

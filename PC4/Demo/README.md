@@ -18,6 +18,19 @@ Para GitHub, incluye `.template.env` con el campo de la clave vacío. Git y Dock
 
 ## Arrancar los agentes
 
+### Semana 16
+
+Con Docker Desktop actualizado y desde esta carpeta, ejecuta:
+
+```powershell
+if (!(Test-Path .env)) { Copy-Item .template.env .env }
+docker compose -p segcal-demostracion-semana16 --env-file .env -f compose.yml -f compose.compartir.yml -f compose.semana16.yml up --build -d --wait --wait-timeout 180
+```
+
+Abre el [panel de Semana 16](http://127.0.0.1:15026/). Los accesos a los tres agentes están en el panel. Docker crea los volúmenes `segcal-demostracion-semana16_ensayo` (SQLite) y `segcal-demostracion-semana16_postgres-demo` (PostgreSQL). La instancia de Semana 15 puede seguir atendiendo en el puerto 15020. Para empezar otra corrida de Semana 16 desde cero, detén la instancia que ocupa el puerto 15026 y utiliza un nombre nuevo con `-p`.
+
+### Puertos individuales
+
 Con Docker Desktop abierto y desde `PC4\Demo`, ejecuta:
 
 ```powershell

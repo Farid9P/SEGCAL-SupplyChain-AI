@@ -63,7 +63,8 @@ dd { margin: 3px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .acciones { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; }
 .acciones section { margin: 0; }
 label { display: block; font-size: .9rem; font-weight: 600; margin: 0 0 12px; }
-input, select { display: block; width: 100%; padding: 8px; margin-top: 4px; border: 1px solid #92aaa0; border-radius: 5px; font: inherit; }
+input, select, textarea { display: block; width: 100%; padding: 8px; margin-top: 4px; border: 1px solid #92aaa0; border-radius: 5px; font: inherit; }
+.respuesta-asistente { white-space: pre-line; }
 button, .boton { background: #145443; color: white; border: 1px solid transparent; border-radius: 5px; padding: 9px 12px; font: inherit; cursor: pointer; }
 .boton { display: inline-block; text-decoration: none; }
 .compartir-factura { margin-top: 16px; max-width: 430px; }

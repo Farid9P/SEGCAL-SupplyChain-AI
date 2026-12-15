@@ -237,7 +237,7 @@ class TestExperienciaPublica(Web):
         post = self.c.post("/cliente/perfil", data={
             "csrf_token": self.token(url="/cliente/perfil"), "empresa": "Andinos Actualizados SAC",
             "ruc": "20123456789", "direccion": "Jr. Nueva Dirección 45, Lima", "telefono": "+51 900 333 444",
-            "representante": "Representante Nuevo", "rol": "trabajador", "email": "atacante@ejemplo.pe",
+            "representante": "Representante Nuevo", "rol": "trabajador", "email": "actualizado@ejemplo.pe",
         })
         self.assertEqual(post.status_code, 302)
         fila = self.sql("SELECT c.empresa,c.ruc,c.direccion,c.telefono,c.representante,u.email,u.rol "
@@ -246,6 +246,9 @@ class TestExperienciaPublica(Web):
         self.assertEqual(fila["direccion"], "Jr. Nueva Dirección 45, Lima")
         self.assertEqual(fila["representante"], "Representante Nuevo")
         self.assertEqual((fila["email"], fila["rol"]), ("cliente1@demo.pe", "cliente"))
+        self.assertIn('name="email" value="actualizado@ejemplo.pe"', self.c.get("/cliente/perfil").get_data(as_text=True))
+        self.assertEqual(self.login("actualizado@ejemplo.pe", PW, c=self.app.test_client()).status_code, 302)
+        self.assertEqual(self.login("cliente1@demo.pe", PW, c=self.app.test_client()).status_code, 401)
         evento = self.sql("SELECT detalle FROM bitacora WHERE accion='ACTUALIZAR_PERFIL_CLIENTE'")[0]
         self.assertNotIn("333", evento["detalle"])
 

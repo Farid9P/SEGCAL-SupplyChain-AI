@@ -24,7 +24,7 @@
       <td class="der">{{ c.total | soles }}</td>
       <td>{% if c.pedido %}<a href="{{ url_for('cliente_pedido', ped_id=c.pedido.pedido_id) }}">{{ c.pedido.codigo }}</a><br><small>OC {{ c.pedido.oc_ref }}</small>{% else %}—{% endif %}</td>
       <td><a href="{{ url_for('cliente_cotizacion', cot_id=c.cotizacion_id) }}">Ver detalle</a><br><a href="{{ url_for('descargar_cotizacion_pdf', cot_id=c.cotizacion_id) }}">PDF</a>
-        {% if c.pedido %}<br><a href="{{ url_for('descargar_pedido_pdf', ped_id=c.pedido.pedido_id) }}">Pedido PDF</a><br><a href="{{ url_for('descargar_ot_segcal_pdf', ped_id=c.pedido.pedido_id) }}">OT SEGCAL</a>{% endif %}</td>
+        {% if c.pedido %}<br><a href="{{ url_for('descargar_pedido_pdf', ped_id=c.pedido.pedido_id) }}">Pedido PDF</a><br><a href="{{ url_for('descargar_oc_segcal_pdf', ped_id=c.pedido.pedido_id) }}">OC SEGCAL</a>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

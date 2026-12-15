@@ -19,13 +19,30 @@ def validar_trazabilidad(vinculo):
 
 def registrar_reprogramacion(conn, id_orden, fecha_nueva, acordado_por, motivo, origen="manual", id_evento=None, fecha_acuerdo=None):
     """Guarda una reprogramación como registro nuevo (sin borrar nada) y cancela las alertas pendientes del pedido."""
-    conn.execute(
+    fecha = reglas.a_fecha(fecha_nueva)
+    pedido = conn.execute("""
+        SELECT trazabilidad_comercial,fecha_entrega_original FROM pedidos WHERE id_orden=%s FOR UPDATE
+    """, (id_orden,)).fetchone()
+    if origen == "manual" and pedido:
+        ultima = conn.execute("""
+            SELECT fecha_nueva FROM reprogramaciones WHERE id_orden=%s ORDER BY id DESC LIMIT 1
+        """, (id_orden,)).fetchone()
+        if fecha == (ultima["fecha_nueva"] if ultima else pedido["fecha_entrega_original"]):
+            return
+    registro = conn.execute(
         """INSERT INTO reprogramaciones (id_orden, fecha_nueva, acordado_por, fecha_acuerdo, motivo, origen, id_evento)
-           VALUES (%s,%s,%s,COALESCE(%s, now()),%s,%s,%s)""",
-        (id_orden, reglas.a_fecha(fecha_nueva), acordado_por, fecha_acuerdo, motivo, origen, id_evento),
-    )
+           VALUES (%s,%s,%s,COALESCE(%s, now()),%s,%s,%s) RETURNING id""",
+        (id_orden, fecha, acordado_por, fecha_acuerdo, motivo, origen, id_evento),
+    ).fetchone()
+    if origen == "manual" and pedido and pedido["trazabilidad_comercial"]:
+        contenido = {"id_orden": id_orden, "fecha_nueva": fecha.isoformat(), "motivo": motivo or "",
+                     "trazabilidad": pedido["trazabilidad_comercial"]}
+        conn.execute("""
+            INSERT INTO eventos(id_evento,tipo,origen,destino,contenido)
+            VALUES (%s,'pedido_reprogramado','logistica','ventas',%s::jsonb)
+        """, (f"reprogramacion-{id_orden}-{registro['id']}-ventas", json.dumps(contenido, ensure_ascii=False)))
     alertas.cancelar_alertas_pedido(conn, id_orden)
-    anotar(conn, "reprogramar", f"{id_orden} -> {reglas.f(reglas.a_fecha(fecha_nueva))} ({origen}) por {acordado_por}")
+    anotar(conn, "reprogramar", f"{id_orden} -> {reglas.f(fecha)} ({origen}) por {acordado_por}")
 
 
 def procesar_evento(conn, ev: dict) -> dict:

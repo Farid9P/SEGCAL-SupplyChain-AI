@@ -1,0 +1,11 @@
+{% set envios = historial_correo(tipo_correo, objeto_correo) %}
+{% if envios %}
+<details class="correo-documento">
+  <summary>Correo al cliente · {{ envios[0].resultado }}</summary>
+  <ul class="lista">
+    {% for envio in envios %}
+    <li>{{ envio.titulo }} · {{ envio.resultado }} · {{ envio.actualizado | fecha }}</li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}

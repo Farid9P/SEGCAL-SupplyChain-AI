@@ -5,6 +5,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from app.auth import LimitadorIntentos
 from app.db import conectar
@@ -54,6 +55,28 @@ class Web(unittest.TestCase):
 
 
 class TestAcceso(Web):
+    def test_asistentes_internos_respetan_roles_y_atajos(self):
+        ruta = "/equipo/asistente"
+        self.assertEqual(self.c.get(ruta).status_code, 302)
+        self.login("cliente1@demo.pe")
+        self.assertEqual(self.c.get(ruta).status_code, 403)
+        for email, etiqueta, tema in ((ASESOR_EMAIL, "Asesor", "clientes"),
+                                      (TRABAJADOR_EMAIL, "Supervisor", "escalamientos")):
+            operador = self.app.test_client()
+            self.login(email, c=operador)
+            token = self.token(operador, ruta)
+            with patch("sie_documentos.responder_asistente", return_value="Consulta simulada.") as ia:
+                atajo = operador.post(ruta, data={"csrf_token": token, "tema": tema}).get_data(as_text=True)
+                self.assertIn(f"Asistente de Comercial · {etiqueta}", atajo)
+                self.assertIn("Abrir", atajo)
+                ia.assert_not_called()
+                if etiqueta == "Asesor":
+                    rechazo = operador.post(ruta, data={"csrf_token": token, "tema": "escalamientos"})
+                    self.assertEqual(rechazo.status_code, 400)
+                texto = operador.post(ruta, data={"csrf_token": token, "pregunta": "¿Qué pedidos hay?"}).get_data(as_text=True)
+                self.assertIn("Consulta simulada.", texto)
+                self.assertIn(etiqueta, ia.call_args.args[0])
+
     def test_anonimo_es_enviado_al_login(self):
         publico = self.c.get("/")
         self.assertEqual(publico.status_code, 200)
@@ -145,8 +168,11 @@ class TestPerfilesDemo(Web):
         self.assertEqual(len(self.sql("SELECT id FROM bitacora WHERE accion='ELEGIR_PERFIL_DEMO'")), 3)
 
     def test_selector_rechaza_perfil_ajeno_al_catalogo_de_prueba_y_sin_token(self):
-        self.registrar()
+        otro_navegador = self.app.test_client()
+        self.registrar(c=otro_navegador)
         self.assertNotIn(REGISTRO_OK["empresa"], self.c.get("/").get_data(as_text=True))
+        self.assertNotIn(REGISTRO_OK["email"], self.c.get("/").get_data(as_text=True))
+        self.assertIn(REGISTRO_OK["empresa"], otro_navegador.get("/").get_data(as_text=True))
         self.assertEqual(self.entrar(REGISTRO_OK["email"]).status_code, 302)
         with self.c.session_transaction() as sesion:
             self.assertNotIn("uid", sesion)
@@ -158,6 +184,51 @@ class TestPerfilesDemo(Web):
             self.assertNotIn("uid", sesion)
         uid = self.sql("SELECT id FROM usuarios WHERE email=?", TRABAJADOR_EMAIL)[0]["id"]
         self.assertEqual(self.c.post("/perfiles-demo", data={"perfil": uid}).status_code, 400)
+
+    def test_cliente_registrado_vuelve_desde_asesor_y_ve_los_datos_actualizados(self):
+        respuesta = self.registrar()
+        self.assertEqual(respuesta.headers["Location"], "/#perfil-demo")
+        self.assertIn(REGISTRO_OK["email"], self.c.get("/").get_data(as_text=True))
+        self.assertEqual(self.entrar(REGISTRO_OK["email"]).headers["Location"], "/cliente")
+        perfil = "/cliente/perfil"
+        inicial = self.c.get(perfil).get_data(as_text=True)
+        self.assertIn('name="email" value="nuevo@empresa-demo.pe"', inicial)
+        self.assertEqual(self.entrar(ASESOR_EMAIL, perfil).headers["Location"], "/copiloto")
+
+        cliente_id = self.sql("SELECT c.id FROM clientes c JOIN usuarios u ON u.id=c.usuario_id WHERE u.email=?",
+                              REGISTRO_OK["email"])[0]["id"]
+        editor = f"/clientes/{cliente_id}/editar"
+        nuevos = {"representante": "Carla Actualizada", "telefono": "999 888 777",
+                  "direccion": "Calle de Prueba 456", "correo": "compras@empresa-demo.pe"}
+        self.assertEqual(self.c.post(editor, data=nuevos | {"csrf_token": self.token(url=editor)}).status_code, 302)
+        self.assertEqual(self.entrar(nuevos["correo"], "/copiloto").headers["Location"], "/cliente")
+        actualizado = self.c.get(perfil).get_data(as_text=True)
+        for valor in nuevos.values():
+            self.assertIn(valor, actualizado)
+        self.assertIn(f'name="email" value="{nuevos["correo"]}"', actualizado)
+        self.assertNotIn(REGISTRO_OK["email"], actualizado)
+        self.assertNotIn(REGISTRO_OK["direccion"], actualizado)
+
+        self.c.post("/logout", data={"csrf_token": self.token(url=perfil)})
+        self.assertEqual(self.c.get(perfil).status_code, 302)
+        self.assertIn(nuevos["correo"], self.c.get("/").get_data(as_text=True))
+        self.assertEqual(self.entrar(nuevos["correo"]).headers["Location"], "/cliente")
+
+    def test_una_cuenta_existente_se_agrega_al_autenticarse_y_respeta_el_flujo(self):
+        self.app.config["PERFILES_DEMO"] = False
+        self.registrar()
+        self.app.config["PERFILES_DEMO"] = True
+        self.assertNotIn(REGISTRO_OK["email"], self.c.get("/").get_data(as_text=True))
+        respuesta = self.c.post("/login", data={
+            "email": REGISTRO_OK["email"], "password": REGISTRO_OK["password"],
+            "csrf_token": self.token(url="/login?cuenta=1"),
+        })
+        self.assertEqual(respuesta.headers["Location"], "/cliente")
+        self.assertEqual(self.entrar(ASESOR_EMAIL, "/cliente").headers["Location"], "/copiloto")
+        self.assertIn(REGISTRO_OK["email"], self.c.get("/copiloto").get_data(as_text=True).split("</header>")[0])
+        self.app.config["FLUJOS_ACTIVOS"] = "asesor_supervisor"
+        self.assertNotIn(REGISTRO_OK["email"], self.c.get("/copiloto").get_data(as_text=True).split("</header>")[0])
+        self.assertNotEqual(self.entrar(REGISTRO_OK["email"], "/copiloto").headers["Location"], "/cliente")
 
 
 class TestCredenciales(Web):

@@ -259,3 +259,50 @@ def revisar_guia(guia: dict, oc: dict | None, ids_guias_existentes, guias_previa
         add("Informativo", "Placa y conductor repetidos",
             "Misma placa y conductor que las guías anteriores (puede ser normal con un solo transportista).")
     return obs
+
+
+def situacion_despacho(por_despachar: bool, con_guia_pendiente: bool, estado: str) -> str:
+    """Paso manual de Logística: Despachar (sin / con guía) -> Despachado."""
+    if con_guia_pendiente:
+        return "Despachar · guía de remisión generada"
+    if por_despachar:
+        return "Despachar · sin guía de remisión"
+    return "Despachado" if estado == ESTADO_COMPLETO else "—"
+
+
+def validar_traslado(d: dict) -> list:
+    """Datos mínimos para la guía. Devuelve la lista de problemas (vacía = correcto)."""
+    def v(k):
+        return str(d.get(k) or "").strip()
+
+    errores = []
+    modalidad = v("modalidad")
+    if modalidad not in ("Privado", "Público"):
+        errores.append("Elige la modalidad de transporte.")
+    obligatorios = [("fecha_traslado", "Fecha de traslado"), ("motivo", "Motivo de traslado"),
+                    ("cliente_nombre", "Cliente"), ("cliente_ruc", "RUC del cliente"), ("peso_bruto", "Peso bruto (kg)"),
+                    ("punto_partida", "Punto de partida"), ("ubigeo_partida", "Ubigeo de partida"),
+                    ("punto_llegada", "Punto de llegada"), ("ubigeo_llegada", "Ubigeo de llegada")]
+    if modalidad == "Privado":
+        obligatorios += [("placa", "Placa"), ("conductor", "Conductor"), ("conductor_dni", "DNI del conductor"),
+                         ("licencia", "Licencia de conducir")]
+    if modalidad == "Público":
+        obligatorios += [("transportista_ruc", "RUC del transportista"), ("transportista_nombre", "Transportista")]
+    faltan = [nombre for k, nombre in obligatorios if not v(k)]
+    if faltan:
+        errores.append("Faltan: " + ", ".join(faltan) + ".")
+    for k, largo, nombre in (("cliente_ruc", 11, "El RUC del cliente"), ("transportista_ruc", 11, "El RUC del transportista"),
+                             ("conductor_dni", 8, "El DNI"), ("ubigeo_partida", 6, "El ubigeo de partida"),
+                             ("ubigeo_llegada", 6, "El ubigeo de llegada")):
+        if v(k) and not re.fullmatch(rf"\d{{{largo}}}", v(k)):
+            errores.append(f"{nombre} debe tener {largo} dígitos.")
+    if v("peso_bruto"):
+        try:
+            ok = 0 < float(v("peso_bruto")) < float("inf")
+        except ValueError:
+            ok = False
+        if not ok:
+            errores.append("El peso bruto debe ser un número mayor que 0.")
+    if v("fecha_traslado") and not a_fecha(v("fecha_traslado")):
+        errores.append("La fecha de traslado no es válida.")
+    return errores

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titulo %}Gestión manual{% endblock %}
+{% block contenido %}
+<h1>Gestión manual</h1>
+<p>Selecciona un cliente para abrir sus formularios y documentos.</p>
+<form method="get" class="filtros">
+  <label>Buscar cliente <input type="search" name="q" value="{{ q }}" maxlength="60" placeholder="empresa, RUC o representante"></label>
+  <button class="primario" type="submit">Buscar</button>
+  {% if q %}<a href="{{ url_for('asesor_gestion_manual') }}">Limpiar</a>{% endif %}
+</form>
+{% if filas %}
+<div class="tabla-ancha"><table>
+  <caption class="solo-lector">Seleccionar un cliente para gestión manual</caption>
+  <thead><tr><th>Empresa</th><th>RUC</th><th>Representante</th><th>Correo</th><th>Cotizaciones</th><th>Pedidos totales</th><th>Pedidos este mes</th><th>Acción</th></tr></thead>
+  <tbody>{% for c in filas %}<tr>
+    <td><strong>{{ c.empresa }}</strong>{% if c.es_visitante %} <span class="etiqueta alternativa_pendiente">visitante</span>{% endif %}</td>
+    <td>{{ c.ruc }}</td><td>{{ c.representante }}</td><td>{{ c.email }}</td><td>{{ c.n_cot }}</td><td>{{ c.n_ped }}</td><td>{{ c.n_ped_mes }}</td>
+    <td><a class="secundario-azul" href="{{ url_for('asesor_documentos_cliente', cliente_id=c.id) }}">Abrir gestión manual</a></td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<section class="tarjeta"><p>No se encontraron clientes.</p></section>{% endif %}
+{% endblock %}

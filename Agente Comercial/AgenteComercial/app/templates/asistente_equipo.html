@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block titulo %}Asistente · {{ rol }}{% endblock %}
+{% block contenido %}
+<h1>Asistente de Comercial · {{ rol }}</h1>
+<section class="tarjeta">
+  {% if datos.escalamientos_abiertos is defined %}<p>Escalamientos abiertos <strong>{{ datos.escalamientos_abiertos }}</strong></p>{% endif %}
+  {% if datos.cotizaciones_vigentes is defined %}<p>Cotizaciones vigentes <strong>{{ datos.cotizaciones_vigentes }}</strong></p>{% endif %}
+  <div class="conversacion">
+    {% if pregunta or respuesta or aviso %}
+    <div class="mensajes" role="log" aria-live="polite">
+      {% if pregunta %}<div class="burbuja {{ rol | lower }}"><span class="autor">{{ rol }}</span><p>{{ pregunta }}</p></div>{% endif %}
+      {% if respuesta or aviso %}<div class="burbuja bot"><span class="autor">Asistente</span>
+        {% for texto in (respuesta or aviso).splitlines() %}{% if texto %}<p>{{ texto }}</p>{% endif %}{% endfor %}
+        {% if tema %}<p><a href="{{ url_for(opciones[tema][1]) }}">Abrir {{ opciones[tema][0] }}</a></p>{% endif %}
+      </div>{% endif %}
+      {% set pedido = datos.get('pedido_consultado') %}
+      {% if pedido and pedido.estado %}
+        <p>{{ pedido.codigo }} · {{ pedido.estado }} · OC {{ pedido.oc_ref }} · {{ pedido.cotizacion }}-v{{ pedido.version }}</p>
+      {% endif %}
+    </div>
+    {% endif %}
+    <div class="controles">
+      <form method="post" class="botones" action="{{ url_for('asistente_equipo') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% for id, opcion in opciones.items() %}
+          <button type="submit" class="chip" name="tema" value="{{ id }}">{{ opcion[0] }}</button>
+        {% endfor %}
+      </form>
+      <form method="post" class="entrada" action="{{ url_for('asistente_equipo') }}" data-typing="true">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="solo-lector" for="consulta-equipo">Escribe tu consulta</label>
+        <input id="consulta-equipo" name="pregunta" maxlength="600" required placeholder="¿Qué puedo consultar desde este perfil?">
+        <button type="submit" class="primario">Preguntar</button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

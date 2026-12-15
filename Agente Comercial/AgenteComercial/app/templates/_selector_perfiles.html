@@ -12,7 +12,7 @@
     {% set clientes = perfiles_disponibles | selectattr('rol', 'equalto', 'cliente') | list %}
     {% if clientes %}
     <optgroup label="Clientes">
-      {% for perfil in clientes %}<option value="{{ perfil.id }}">{{ perfil.empresa }}</option>{% endfor %}
+      {% for perfil in clientes %}<option value="{{ perfil.id }}">{{ perfil.empresa }}{% if perfil.correo_cuenta %} · {{ perfil.correo_cuenta }}{% endif %}</option>{% endfor %}
     </optgroup>
     {% endif %}
   </select>

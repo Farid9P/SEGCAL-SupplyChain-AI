@@ -1,0 +1,12 @@
+services:
+  comercial:
+    ports: !reset []
+  logistica:
+    ports: !reset []
+  finanzas:
+    ports: !reset []
+  panel:
+    ports: !reset []
+  acceso:
+    ports: !override
+      - "127.0.0.1:15026:8080"

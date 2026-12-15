@@ -17,7 +17,7 @@
     </div>
     <div class="controles">
       {% if chat_op.botones %}
-      <details class="chat-plegable chat-opciones">
+      <details class="chat-plegable chat-opciones" open>
         <summary>Opciones rápidas · {{ chat_op.botones|length }}</summary>
         <form method="post" action="{{ url_for('asesor_chat_enviar', cliente_id=cliente.id) }}" data-typing="true">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

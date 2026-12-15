@@ -4,7 +4,7 @@ import re
 import unicodedata
 from datetime import datetime
 
-from . import motor_reglas as mr, panel
+from . import motor_reglas as mr, consultas_chat, panel
 
 MAX_HISTORIAL = 40
 
@@ -61,7 +61,7 @@ def opciones(conn, asesor_id):
     estado, datos = _estado(conn, asesor_id)
     botones = []
     if estado == "CLIENTE_SELECCIONADO" and datos.get("cliente_id"):
-        botones = [("abrir_cliente", "Abrir cotizaciones y conversación"), ("buscar_otro", "Elegir otro cliente")]
+        botones = [("abrir_cliente", "Abrir chat de este cliente"), ("buscar_otro", "Elegir otro cliente")]
     else:
         ids = datos.get("candidatos", [])
         for cliente_id in ids[:8]:
@@ -118,7 +118,7 @@ def _buscar(conn, termino):
     return resultados[:8]
 
 
-def procesar(conn, asesor_id, texto=None, accion=None, ahora=None):
+def procesar(conn, asesor_id, texto=None, accion=None, ahora=None, orientador=None):
     ahora = ahora or datetime.now().replace(microsecond=0)
     iniciar(conn, asesor_id, ahora)
     estado, datos = _estado(conn, asesor_id)
@@ -159,6 +159,10 @@ def procesar(conn, asesor_id, texto=None, accion=None, ahora=None):
         if not texto:
             return {}
         _decir(conn, asesor_id, "asesor", texto, ahora)
+        consulta = consultas_chat.responder(conn, texto, rol="asesor", cliente_id=datos.get("cliente_id"))
+        if consulta is not None:
+            _decir(conn, asesor_id, "bot", consulta, ahora)
+            return {}
         if estado == "CLIENTE_SELECCIONADO":
             if re.search(r"\b(otro|cambiar|buscar|seleccionar)\b", _norm(texto)):
                 clientes = panel.listar_contactos(conn)[:8]
@@ -167,7 +171,8 @@ def procesar(conn, asesor_id, texto=None, accion=None, ahora=None):
                 respuesta = "De acuerdo. Escribe el nombre de la empresa o elige otro cliente de la lista."
             else:
                 cliente = panel.obtener_contacto(conn, datos.get("cliente_id"))
-                respuesta = f"Ya seleccioné a {cliente['empresa']}. Abre su conversación o elige otro cliente."
+                respuesta = (orientador(texto, "asesor") if orientador and consultas_chat.es_pregunta(texto)
+                             else f"Ya seleccioné a {cliente['empresa']}. Abre su conversación o elige otro cliente.")
             _decir(conn, asesor_id, "bot", respuesta, ahora)
         else:
             termino = _extraer_busqueda(texto)
@@ -179,11 +184,14 @@ def procesar(conn, asesor_id, texto=None, accion=None, ahora=None):
                 _guardar(conn, asesor_id, "ELEGIR_CLIENTE", datos)
                 nombres = "\n".join(f"• {c['empresa']}" for c in resultados)
                 _decir(conn, asesor_id, "bot", "Encontré varias cuentas. Elige el cliente correcto:\n" + nombres, ahora)
+            elif orientador and consultas_chat.es_pregunta(texto):
+                _decir(conn, asesor_id, "bot", orientador(texto, "asesor"), ahora)
             else:
                 clientes = panel.listar_contactos(conn)[:8]
                 datos = {"candidatos": [c["id"] for c in clientes]}
                 _guardar(conn, asesor_id, "BUSCAR_CLIENTE", datos)
-                _decir(conn, asesor_id, "bot", "No encontré una coincidencia única. Prueba con el nombre más completo o el correo.", ahora)
+                _decir(conn, asesor_id, "bot", "No pude vincular tu mensaje a una cuenta. Indica la empresa o el "
+                       "correo, o abre Gestión manual. Para consultar una decisión, indica el folio ESC o COT.", ahora)
     return {}
 
 

@@ -1,7 +1,12 @@
 """Gestión de contactos comerciales por asesor y supervisor."""
 
+from contextlib import closing
+from unittest.mock import patch
+
+from app import motor_reglas, panel
+from app.db import conectar, inicializar
 from app.seed import ASESOR_EMAIL, TRABAJADOR_EMAIL
-from pruebas.test_web import Web
+from pruebas.test_web import REGISTRO_OK, Web
 
 
 class GestionContactos(Web):
@@ -90,6 +95,55 @@ class GestionContactos(Web):
                           f"cliente:{cid}")[0]
         self.assertEqual(evento["accion"], "ACTUALIZAR_CONTACTO")
         self.assertNotIn("beatriz@contacto-demo.pe", evento["detalle"])
+
+    def test_supervisor_y_cliente_comparten_ficha_y_correo_para_entrar_y_recibir_pdf(self):
+        self.assertEqual(self.registrar().status_code, 302)
+        cid = self.cliente_id_por_ruc(REGISTRO_OK["ruc"])
+        editor = f"/clientes/{cid}/editar"
+        ficha = f"/trabajador/contactos/{cid}"
+        direccion = "recepcion@empresa-demo.pe"
+        datos = self.datos_contacto(correo=direccion, csrf_token=self.token(self.supervisor, editor))
+        self.assertEqual(self.supervisor.post(editor, data=datos).headers["Location"], ficha)
+        self.assertIn(direccion, self.supervisor.get(ficha).get_data(as_text=True))
+        intento = self.supervisor.post(editor, data=datos | {"correo": ASESOR_EMAIL, "direccion": "Otro domicilio"})
+        self.assertIn("Ese correo ya está registrado", intento.get_data(as_text=True))
+        self.assertEqual(self.login(REGISTRO_OK["email"], REGISTRO_OK["password"]).status_code, 401)
+        self.assertEqual(self.login(direccion, REGISTRO_OK["password"]).status_code, 302)
+        cliente = self.c.get("/cliente/perfil").get_data(as_text=True)
+        self.assertIn(f'name="email" value="{direccion}"', cliente)
+        self.assertIn(REGISTRO_OK["empresa"], cliente)
+        self.assertIn(datos["direccion"], cliente)
+        self.assertIn(datos["representante"], cliente)
+        with closing(conectar(self.db)) as conn, patch.dict("os.environ", {"COTIZACIONES_CORREO_HABILITADO": "true"}):
+            cot = motor_reglas.crear_cotizacion(conn, cid, [{"sku": "GNL26-T8", "cantidad": 2}])
+            self.assertTrue(cot["ok"])
+            correo = conn.execute("SELECT destinatario FROM envios_correo WHERE cotizacion_id=?",
+                                  (cot["cotizacion_id"],)).fetchone()["destinatario"]
+            self.assertEqual(correo, direccion)
+            datos_guardados = panel.obtener_contacto(conn, cid)
+            self.assertEqual((datos_guardados["email"], datos_guardados["correo_contacto"]), (direccion, ""))
+
+    def test_migracion_conserva_el_correo_de_acceso_existente(self):
+        self.registrar()
+        cid = self.cliente_id_por_ruc(REGISTRO_OK["ruc"])
+        correo_nuevo = "atencion@empresa-demo.pe"
+        with closing(conectar(self.db)) as conn:
+            conn.execute("DELETE FROM migraciones_aplicadas WHERE version='correo_unico_cliente_v1'")
+            conn.execute("UPDATE clientes SET correo_contacto=? WHERE id=?", (correo_nuevo, cid))
+            conn.execute("""
+                UPDATE clientes SET correo_contacto=?
+                WHERE usuario_id=(SELECT id FROM usuarios WHERE email='cliente1@demo.pe')
+            """, (ASESOR_EMAIL,))
+            inicializar(conn)
+            inicializar(conn)
+            self.assertEqual(panel.obtener_contacto(conn, cid)["email"], REGISTRO_OK["email"])
+            self.assertEqual(panel.obtener_contacto(conn, cid)["correo_contacto"], correo_nuevo)
+            cliente_demo = conn.execute(
+                "SELECT c.id FROM clientes c JOIN usuarios u ON u.id=c.usuario_id WHERE u.email='cliente1@demo.pe'"
+            ).fetchone()["id"]
+            self.assertEqual(panel.obtener_contacto(conn, cliente_demo)["email"], "cliente1@demo.pe")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM bitacora WHERE accion='CONSOLIDAR_CORREO'").fetchone()[0], 1)
+        self.assertEqual(self.login(REGISTRO_OK["email"], REGISTRO_OK["password"]).status_code, 302)
 
     def test_supervisor_actualiza_datos_legales_y_la_bitacora_no_duplica_ruc(self):
         self.crear_contacto()

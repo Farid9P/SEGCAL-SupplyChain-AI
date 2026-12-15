@@ -5,8 +5,10 @@ Aquí el control de acceso lo hacen las rutas (rol 'supervisor'); estas funcione
 salvo `mr.refrescar_vencimientos`, que solo marca como VENCIDAS las cotizaciones cuyo plazo terminó.
 """
 import json
+from datetime import date
 
 from . import motor_reglas as mr, solicitudes
+from .db import CORREO_CLIENTE_SQL
 
 POR_PAGINA = 100
 UMBRAL_BAJO = 5          # unidades disponibles a partir de las cuales se resalta "stock bajo"
@@ -29,7 +31,36 @@ def resumen(conn):
         "clientes": _n(conn, "SELECT COUNT(*) n FROM clientes"),
         "agotados": _n(conn, "SELECT COUNT(*) n FROM stock WHERE fisico - separado <= 0"),
         "solicitudes_web": solicitudes.nuevas(conn),
+        "kpis_entrega": kpis_entrega(conn),
     }
+
+
+def kpis_entrega(conn, cliente_id=None):
+    """Compara la fecha real con el primer límite de entrega registrado para pedidos confirmados."""
+    sql = ("SELECT estado,fecha_limite_inicial,fecha_entrega_real FROM pedidos "
+           "WHERE estado NOT IN ('RECHAZADO','CANCELADO')")
+    args = []
+    if cliente_id is not None:
+        sql += " AND cliente_id=?"
+        args.append(cliente_id)
+    filas = conn.execute(sql, args).fetchall()
+    a_tiempo = tarde = entregados_sin_plazo = pendientes = 0
+    for fila in filas:
+        fecha_limite = fila["fecha_limite_inicial"]
+        fecha_real = fila["fecha_entrega_real"]
+        if fecha_real:
+            if not fecha_limite:
+                entregados_sin_plazo += 1
+            elif fecha_real[:10] <= fecha_limite[:10]:
+                a_tiempo += 1
+            else:
+                tarde += 1
+        elif fecha_limite and fila["estado"] in ("ACEPTADO", "ACEPTADO_PARCIAL"):
+            pendientes += 1
+    evaluados = a_tiempo + tarde
+    return {"a_tiempo": a_tiempo, "tarde": tarde, "pendientes": pendientes,
+            "sin_plazo": entregados_sin_plazo, "evaluados": evaluados,
+            "porcentaje_a_tiempo": round(a_tiempo * 100 / evaluados, 1) if evaluados else None}
 
 
 def abiertos(conn):
@@ -119,7 +150,8 @@ def obtener_cotizacion_cualquiera(conn, cot_id):
 
 
 def listar_pedidos_todos(conn, estado=None, q=None):
-    sql = ("SELECT p.id, p.codigo, p.oc_ref, p.estado, p.motivo, p.medio_pago, p.actualizado, p.cotizacion_id, p.cliente_id, cl.empresa,"
+    sql = ("SELECT p.id, p.codigo, p.oc_ref, p.estado, p.motivo, p.medio_pago, p.actualizado, "
+           "p.fecha_limite_inicial,p.fecha_entrega_real,p.cotizacion_id,p.cliente_id,cl.empresa,"
            " c.numero, c.version FROM pedidos p JOIN clientes cl ON cl.id=p.cliente_id JOIN cotizaciones c ON c.id=p.cotizacion_id")
     args = []
     if estado:
@@ -156,19 +188,20 @@ def obtener_pedido_cualquiera(conn, ped_id):
 # ------------------------------------------------------------------ contactos
 def listar_contactos(conn, q=None, estado="ACTIVOS"):
     sql = ("SELECT c.id, c.empresa, c.ruc, c.direccion, c.telefono, c.representante,"
-           " CASE WHEN u.activo=0 THEN c.correo_contacto ELSE COALESCE(NULLIF(c.correo_contacto,''),u.email) END AS email,"
+           f" {CORREO_CLIENTE_SQL} AS email,"
            " c.sintetico,c.es_visitante,"
            " c.archivado,u.activo AS cuenta_activa,"
            " (SELECT COUNT(*) FROM cotizaciones WHERE cliente_id=c.id) AS n_cot,"
            " (SELECT COUNT(*) FROM pedidos WHERE cliente_id=c.id) AS n_ped,"
+           " (SELECT COUNT(*) FROM pedidos WHERE cliente_id=c.id AND substr(creado,1,7)=?) AS n_ped_mes,"
            " (SELECT COUNT(*) FROM escalamientos WHERE cliente_id=c.id AND estado='ABIERTO') AS n_esc"
            " FROM clientes c JOIN usuarios u ON u.id=c.usuario_id")
-    condiciones, args = [], []
+    condiciones, args = [], [date.today().strftime("%Y-%m")]
     if q and q.strip():
         condiciones.append("(c.empresa LIKE ? ESCAPE '\\' OR c.ruc LIKE ? ESCAPE '\\' OR c.representante LIKE ? ESCAPE '\\'"
-                " OR u.email LIKE ? ESCAPE '\\' OR c.correo_contacto LIKE ? ESCAPE '\\'")
+                f" OR ({CORREO_CLIENTE_SQL}) LIKE ? ESCAPE '\\'")
         condiciones[-1] += ")"
-        args.extend([_escapar_like(q)] * 5)
+        args.extend([_escapar_like(q)] * 4)
     estado = (estado or "ACTIVOS").strip().upper()
     if estado == "ACTIVOS":
         condiciones.append("c.archivado=0")
@@ -182,19 +215,23 @@ def listar_contactos(conn, q=None, estado="ACTIVOS"):
 
 def obtener_contacto(conn, cliente_id):
     mr.refrescar_vencimientos(conn)
-    c = conn.execute("SELECT c.*, CASE WHEN u.activo=0 THEN c.correo_contacto "
-                      "ELSE COALESCE(NULLIF(c.correo_contacto,''),u.email) END AS email,"
-                      "CASE WHEN u.activo=0 THEN '' ELSE u.email END AS email_acceso,"
+    c = conn.execute(f"SELECT c.*, {CORREO_CLIENTE_SQL} AS email,"
                       "u.activo AS cuenta_activa FROM clientes c "
                       "JOIN usuarios u ON u.id=c.usuario_id WHERE c.id=?",
                       (cliente_id,)).fetchone()
     if not c:
         return None
     d = dict(c)
+    d["n_cot"] = conn.execute("SELECT COUNT(*) n FROM cotizaciones WHERE cliente_id=?", (cliente_id,)).fetchone()["n"]
+    d["n_ped"] = conn.execute("SELECT COUNT(*) n FROM pedidos WHERE cliente_id=?", (cliente_id,)).fetchone()["n"]
+    d["n_ped_mes"] = conn.execute("SELECT COUNT(*) n FROM pedidos WHERE cliente_id=? AND substr(creado,1,7)=?",
+                                  (cliente_id, date.today().strftime("%Y-%m"))).fetchone()["n"]
+    d["kpis_entrega"] = kpis_entrega(conn, cliente_id)
     d["cotizaciones"] = [dict(r) | {"codigo": f"{r['numero']}-v{r['version']}"} for r in conn.execute(
         "SELECT id, numero, version, estado, total, creado FROM cotizaciones WHERE cliente_id=? ORDER BY id DESC", (cliente_id,)).fetchall()]
     d["pedidos"] = [dict(r) for r in conn.execute(
-        "SELECT id, codigo, oc_ref, estado, medio_pago, actualizado FROM pedidos WHERE cliente_id=? ORDER BY id DESC", (cliente_id,)).fetchall()]
+        "SELECT id,codigo,oc_ref,estado,medio_pago,actualizado,fecha_limite_inicial,fecha_entrega_real "
+        "FROM pedidos WHERE cliente_id=? ORDER BY id DESC", (cliente_id,)).fetchall()]
     d["escalamientos"] = [dict(r) | {"codigo": f"ESC-{r['id']:04d}"} for r in conn.execute(
         "SELECT id, tipo, estado, motivo FROM escalamientos WHERE cliente_id=? ORDER BY id DESC", (cliente_id,)).fetchall()]
     return d

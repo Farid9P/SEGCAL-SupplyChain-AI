@@ -5,7 +5,9 @@
 <h1>Cotización {{ c.codigo }} <span class="etiqueta {{ c.estado | lower }}">{{ c.estado | estado }}</span></h1>
 <p class="acciones"><a class="primario enlace-boton" href="{{ url_for('descargar_cotizacion_pdf', cot_id=c.cotizacion_id) }}">Descargar cotización PDF</a>
   {% if c.pedido_id %}<a class="secundario enlace-boton" href="{{ url_for('descargar_pedido_pdf', ped_id=c.pedido_id) }}">Descargar pedido PDF</a>
-  <a class="secundario enlace-boton" href="{{ url_for('descargar_ot_segcal_pdf', ped_id=c.pedido_id) }}">Descargar OT SEGCAL</a>{% endif %}</p>
+  <a class="secundario enlace-boton" href="{{ url_for('descargar_oc_segcal_pdf', ped_id=c.pedido_id) }}">Descargar OC SEGCAL</a>{% endif %}</p>
+{% include "_correo_cotizacion.html" %}
+{% with tipo_correo='COTIZACION', objeto_correo=c.cotizacion_id %}{% include "_historial_correo.html" %}{% endwith %}
 <section class="tarjeta">
   <dl class="datos">
     <dt>Cliente</dt><dd><a href="{{ url_for('trab_contacto', cli_id=c.cliente.id) }}">{{ c.cliente.empresa }}</a> · RUC {{ c.cliente.ruc }}</dd>

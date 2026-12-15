@@ -1,0 +1,23 @@
+<section class="tarjeta" aria-label="Indicadores comerciales del cliente">
+  <h2>Indicadores del cliente</h2>
+  <div class="resumen">
+    <div class="cifra"><strong>{{ cliente.n_cot }}</strong><span>Cotizaciones totales</span></div>
+    <div class="cifra"><strong>{{ cliente.n_ped }}</strong><span>Pedidos totales</span></div>
+    <div class="cifra"><strong>{{ cliente.n_ped_mes }}</strong><span>Pedidos este mes</span></div>
+  </div>
+  <h3>Entregas según plazo inicial</h3>
+  <div class="resumen">
+    <div class="cifra"><strong>{{ cliente.kpis_entrega.a_tiempo }}</strong><span>Entregas a tiempo</span></div>
+    <div class="cifra {% if cliente.kpis_entrega.tarde %}alerta{% endif %}"><strong>{{ cliente.kpis_entrega.tarde }}</strong><span>Entregas fuera de plazo</span></div>
+    <div class="cifra"><strong>{{ cliente.kpis_entrega.pendientes }}</strong><span>Pedidos con plazo pendientes</span></div>
+  </div>
+  <p class="nota">
+    {% if cliente.kpis_entrega.porcentaje_a_tiempo is not none %}
+      Cumplimiento medido: {{ cliente.kpis_entrega.porcentaje_a_tiempo }}% ({{ cliente.kpis_entrega.evaluados }} entregas con fecha inicial y fecha real).
+    {% else %}
+      Aún no hay entregas con fechas suficientes para calcular el cumplimiento.
+    {% endif %}
+    {% if cliente.kpis_entrega.sin_plazo %} {{ cliente.kpis_entrega.sin_plazo }} entrega(s) no tienen una fecha inicial para compararlas.{% endif %}
+    El cálculo compara la fecha real con el primer plazo registrado y no cambia al reprogramar.
+  </p>
+</section>

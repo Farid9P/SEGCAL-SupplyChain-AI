@@ -1,27 +1,17 @@
 {% extends "base.html" %}
-{% block titulo %}Copiloto asesor{% endblock %}
+{% block titulo %}Atención comercial del asesor{% endblock %}
 {% block contenido %}
-<h1>Copiloto del asesor</h1>
-<section class="tarjeta">
-  <h2>Atiende una cuenta desde el proceso comercial</h2>
-  <p>Selecciona al cliente con quien estás coordinando. Desde su espacio podrás preparar cotizaciones y registrar los datos de una OC recibida, para que el motor comercial valide si coincide.</p>
-  <p class="nota">El ingreso de productos y líneas de la OC es manual en esta fase. No se leen correos, archivos ni mensajes de WhatsApp.</p>
-  <p><a class="primario enlace-boton" href="{{ url_for('asesor_chat_selector') }}">Iniciar conversación y elegir cliente</a></p>
-</section>
-<form method="get" class="filtros">
-  <label>Buscar cliente <input type="search" name="q" value="{{ q }}" maxlength="60" placeholder="empresa, RUC o representante"></label>
-  <button class="primario" type="submit">Buscar</button>
-  {% if q %}<a href="{{ url_for('asesor_copiloto') }}">Limpiar</a>{% endif %}
-</form>
-{% if filas %}
-<div class="tabla-ancha"><table>
-  <caption class="solo-lector">Seleccionar un cliente para atender</caption>
-  <thead><tr><th>Empresa</th><th>RUC</th><th>Representante</th><th>Correo</th><th>Pedidos</th><th></th></tr></thead>
-  <tbody>{% for c in filas %}<tr>
-    <td><strong>{{ c.empresa }}</strong>{% if c.es_visitante %} <span class="etiqueta alternativa_pendiente">visitante</span>{% endif %}</td>
-    <td>{{ c.ruc }}</td><td>{{ c.representante }}</td><td>{{ c.email }}</td><td>{{ c.n_ped }}</td>
-    <td><a class="secundario-azul" href="{{ url_for('asesor_atender_cliente', cliente_id=c.id) }}">Abrir atención</a></td>
-  </tr>{% endfor %}</tbody>
-</table></div>
-{% else %}<section class="tarjeta"><p>No se encontraron clientes.</p></section>{% endif %}
+<h1>Atención comercial del asesor</h1>
+<div class="rejilla">
+  <section class="tarjeta">
+    <h2>Chat del asesor</h2>
+    <p>Elige un cliente y usa el copiloto para consultar stock, crear o editar cotizaciones y validar una OC. Puedes escribir o usar las opciones rápidas.</p>
+    <a class="primario enlace-boton" href="{{ url_for('asesor_chat_selector') }}">Abrir chat del asesor</a>
+  </section>
+  <section class="tarjeta">
+    <h2>Gestión manual</h2>
+    <p>Elige un cliente para usar los formularios de cotización y pedido, revisar entregas y gestionar documentos.</p>
+    <a class="primario enlace-boton" href="{{ url_for('asesor_gestion_manual') }}">Abrir gestión manual</a>
+  </section>
+</div>
 {% endblock %}

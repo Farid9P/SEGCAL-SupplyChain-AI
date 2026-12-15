@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block titulo %}Cómo usar tu cuenta{% endblock %}
+{% block contenido %}
+<h1>Cómo usar tu cuenta</h1>
+{% if usuario.rol == 'cliente' %}
+<section class="tarjeta">
+  <h2>Cliente</h2>
+  <ol class="lista">
+    <li>Busca productos y tallas en el <a href="{{ url_for('cliente_catalogo') }}">Catálogo</a>.</li>
+    <li>Abre el <a href="{{ url_for('cliente_chat') }}">Asistente</a> y escribe, por ejemplo, «necesito 2 guantes de nitrilo». También puedes usar los botones del chat para preparar una cotización.</li>
+    <li>En <a href="{{ url_for('cliente_cotizaciones') }}">Mis cotizaciones</a> puedes revisar versiones, descargar el PDF y elegir cuál confirmar con tu orden de compra (OC). Si la solicitud requiere revisión, la verá el equipo de SEGCAL.</li>
+    <li>Consulta el seguimiento y descarga documentos en <a href="{{ url_for('cliente_pedidos') }}">Mis pedidos</a>. Revisa los avisos en la <a href="{{ url_for('cliente_notificaciones') }}">campana</a>.</li>
+  </ol>
+  <p>Actualiza tus datos en <a href="{{ url_for('cliente_perfil') }}">Mi cuenta</a>. Para hablar con una persona, abre el <a href="{{ url_for('cliente_chat', _anchor='chat-cliente-asesor') }}">chat con un asesor</a>.</p>
+</section>
+{% elif usuario.rol == 'asesor' %}
+  {% if flujo_asesor_activo %}
+  <p>El Asesor representa al asistente de logística de SEGCAL. Atiende al cliente y mantiene su ficha operativa.</p>
+  <div class="rejilla">
+    <section class="tarjeta">
+      <h2>Trabajar con el chat</h2>
+      <ol class="lista">
+        <li>En <a href="{{ url_for('asesor_chat_selector') }}">Chat del asesor</a>, escribe el nombre de la empresa o elígela con un botón. Abre el chat de ese cliente.</li>
+        <li>Escribe «cotiza 2 GNL26-T8» o pulsa <strong>Crear cotización</strong>. También puedes consultar stock y revisar o modificar una cotización vigente.</li>
+        <li>Pulsa <strong>Preparar pedido desde una OC</strong>, elige una cotización vigente y completa la referencia, el pago y las líneas de la orden recibida.{% if confirmar_entrega_oc %} El cliente debe confirmar la entrega para que se genere el pedido.{% endif %}</li>
+      </ol>
+    </section>
+    <section class="tarjeta">
+      <h2>Trabajar con formularios</h2>
+      <ol class="lista">
+        <li>En <a href="{{ url_for('asesor_gestion_manual') }}">Gestión manual</a>, busca al cliente y abre su gestión.</li>
+        <li>En <strong>Nueva cotización</strong>, elige productos y cantidades. En <strong>Cotizaciones y OC</strong>, revisa versiones, ajusta una cotización vigente o valida una OC. Puedes importar la OC y revisar sus campos antes de enviarla.</li>
+        <li>En <strong>Pedidos y entregas</strong>, revisa el seguimiento y registra cambios de fecha con su motivo. Desde los documentos puedes descargar PDF y adjuntar una OC o cotización de referencia.</li>
+      </ol>
+    </section>
+  </div>
+  <section class="tarjeta">
+    <h2>Seguimiento y excepciones</h2>
+    <p>Una diferencia en la OC, un faltante o una solicitud de crédito puede pasar a Supervisión. Consulta avisos en la <a href="{{ url_for('notificaciones_internas_lista') }}">campana</a> y revisa tus acciones en <a href="{{ url_for('asesor_bitacora') }}">Mi bitácora</a>.</p>
+    {% if flujo_clientes_activo %}<p>Usa <a href="{{ url_for('asesor_mensajes') }}">Mensajes de clientes</a> para responder a personas que tienen cuenta en el portal.</p>{% endif %}
+  </section>
+  {% else %}
+  <section class="tarjeta">
+    <h2>Atender mensajes del portal</h2>
+    <p>Este flujo habilita tu <a href="{{ url_for('asesor_mensajes') }}">bandeja de mensajes</a>. Selecciona una conversación para leerla y responder al cliente. La <a href="{{ url_for('notificaciones_internas_lista') }}">campana</a> indica los nuevos avisos.</p>
+  </section>
+  {% endif %}
+{% elif usuario.rol == 'supervisor' %}
+<p>El Supervisor representa a Gerencia. Decide sobre descuentos, créditos y alternativas de entrega.</p>
+<section class="tarjeta">
+  <h2>Revisar y decidir</h2>
+  <ol class="lista">
+    <li>En el <a href="{{ url_for('supervisor_copiloto') }}">Copiloto supervisor</a>, usa <strong>Ver escalamientos</strong> para elegir un caso. Revisa el motivo y la evidencia antes de decidir.</li>
+    <li>Elige una acción permitida. Si rechazas, escribe el motivo. Si autorizas un descuento o un crédito, indica el porcentaje o plazo que solicita el chat. Si hay faltantes, el caso puede admitir proponer entregas parciales o espera.</li>
+    <li>También puedes resolver el caso desde la <a href="{{ url_for('trab_escalamientos') }}">Bandeja de escalamientos</a>. Si la OC no coincide, abre el formulario de OC corregida y regístrala contra la cotización vigente.</li>
+  </ol>
+</section>
+<section class="tarjeta">
+  <h2>Consultar y supervisar</h2>
+  <p>Desde <a href="{{ url_for('trab_contactos') }}">Contactos</a> puedes editar la ficha del cliente, incluido su correo.</p>
+  <p>En el copiloto, usa los botones para buscar clientes, cotizaciones y pedidos o consultar stock y Finanzas. Puedes escribir una consulta como «pedido PED-0001».</p>
+  <p>En <a href="{{ url_for('trab_reglas_comerciales') }}">Reglas comerciales</a> puedes habilitar solicitudes de descuento o crédito. Cada solicitud sigue requiriendo su propia decisión. Consulta el historial de acciones en <a href="{{ url_for('trab_bitacora') }}">Bitácora</a>.</p>
+  <p>Los PDF se descargan desde <a href="{{ url_for('trab_cotizaciones') }}">Cotizaciones</a> o <a href="{{ url_for('trab_pedidos') }}">Pedidos</a>.</p>
+</section>
+{% endif %}
+{% endblock %}

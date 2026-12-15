@@ -20,7 +20,7 @@ import unicodedata
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
-from . import config, notificaciones, notificaciones_internas
+from . import config, correo_cotizaciones, notificaciones, notificaciones_internas
 from .bitacora import registrar
 from .db import transaccion
 
@@ -363,6 +363,8 @@ def _resumen_pedido(conn, pedido_id):
             "alternativa_tipo": p["alternativa_tipo"], "alternativas_rechazadas": p["alternativas_rechazadas"],
             "creado": p["creado"], "actualizado": p["actualizado"],
             "entrega": json.loads(p["entrega_json"]),
+            "fecha_limite_inicial": p["fecha_limite_inicial"],
+            "fecha_entrega_real": p["fecha_entrega_real"],
             "lineas": items}
 
 
@@ -424,6 +426,7 @@ def _insertar_cotizacion(conn, cliente_id, lineas, ahora, numero=None, version=1
     for l in lineas:
         conn.execute("INSERT INTO cotizacion_items(cotizacion_id,producto_id,cantidad,precio_unitario) VALUES (?,?,?,?)",
                      (cot_id, l["producto_id"], l["cantidad"], l["precio_unitario"]))
+    correo_cotizaciones.encolar_cotizacion(conn, cliente_id, cot_id)
     return cot_id
 
 
@@ -641,8 +644,8 @@ def registrar_estimacion_entrega(conn, cliente_id, tipo_objeto, objeto_id, fecha
                 return {"ok": False, "motivo": "PEDIDO_NO_EDITABLE"}
             cotizacion_id, pedido_id = None, objeto_id
         previo = conn.execute(
-            "SELECT 1 FROM historial_estimaciones_entrega WHERE cliente_id=? AND "
-            + ("cotizacion_id=?" if cotizacion_id is not None else "pedido_id=?") + " LIMIT 1",
+            "SELECT fecha_desde,fecha_hasta FROM historial_estimaciones_entrega WHERE cliente_id=? AND "
+            + ("cotizacion_id=?" if cotizacion_id is not None else "pedido_id=?") + " ORDER BY id DESC LIMIT 1",
             (cliente_id, objeto_id),
         ).fetchone()
         cur = conn.execute(
@@ -656,6 +659,11 @@ def registrar_estimacion_entrega(conn, cliente_id, tipo_objeto, objeto_id, fecha
         registrar(conn, f"{actor_rol}:{actor_id}", accion,
                   f"{tipo_objeto.lower()}:{objeto_id}", "OK",
                   {"fecha_desde": desde.isoformat(), "fecha_hasta": hasta.isoformat(), "motivo": motivo}, ahora)
+        if tipo_objeto == "PEDIDO":
+            conn.execute("UPDATE pedidos SET fecha_limite_inicial=COALESCE(fecha_limite_inicial,?) WHERE id=?",
+                         (hasta.isoformat(), objeto_id))
+            if not previo or (previo["fecha_desde"], previo["fecha_hasta"]) != (fecha_desde, fecha_hasta):
+                correo_cotizaciones.encolar_pedido(conn, pedido_id, "FECHA", ahora, fecha_desde, fecha_hasta)
     return {"ok": True, "id": cur.lastrowid, "tipo_objeto": tipo_objeto,
             "objeto_id": objeto_id, "fecha_desde": desde.isoformat(),
             "fecha_hasta": hasta.isoformat(), "motivo": motivo}
@@ -674,25 +682,40 @@ def historial_estimaciones_entrega(conn, tipo_objeto, objeto_id, cliente_id):
         return []
     if not objeto:
         return []
-    return [dict(r) for r in conn.execute(
+    filas = [dict(r) for r in conn.execute(
         f"SELECT h.*,u.email AS actor_email FROM historial_estimaciones_entrega h "
         f"JOIN usuarios u ON u.id=h.actor_id WHERE h.{columna}=? AND h.cliente_id=? ORDER BY h.id DESC",
         (objeto_id, cliente_id)).fetchall()]
+    if tipo_objeto == "PEDIDO":
+        externas = conn.execute(
+            "SELECT id,fecha_entrega_estimada,motivo,fuente,recibido_en "
+            "FROM historial_entregas_logistica WHERE pedido_id=? AND tipo='REPROGRAMACION' "
+            "AND fecha_entrega_estimada IS NOT NULL ORDER BY id DESC", (objeto_id,)
+        ).fetchall()
+        filas.extend({"id": f["id"], "cliente_id": cliente_id, "pedido_id": objeto_id,
+                      "cotizacion_id": None, "fecha_desde": f["fecha_entrega_estimada"],
+                      "fecha_hasta": f["fecha_entrega_estimada"], "motivo": f["motivo"],
+                      "actor_id": None, "actor_rol": "Logística", "actor_email": f["fuente"],
+                      "creado": f["recibido_en"], "origen": "LOGISTICA"} for f in externas)
+        filas.sort(key=lambda f: (f.get("creado") or "", f["id"]), reverse=True)
+    return filas
 
 
 def estimacion_entrega(conn, tipo_objeto, objeto_id, cliente_id):
     """Estimación actual del objeto. Un pedido hereda la de su cotización mientras no tenga cambios propios."""
-    historial = historial_estimaciones_entrega(conn, tipo_objeto, objeto_id, cliente_id)
-    if historial:
-        return historial[0]
     tipo_objeto = (tipo_objeto or "").strip().upper()
     if tipo_objeto == "PEDIDO":
         fila = conn.execute("SELECT cotizacion_id FROM pedidos WHERE id=? AND cliente_id=?",
                             (objeto_id, cliente_id)).fetchone()
-        if fila:
-            historial_cot = historial_estimaciones_entrega(conn, "COTIZACION", fila["cotizacion_id"], cliente_id)
-            if historial_cot:
-                return historial_cot[0] | {"origen": "COTIZACION"}
+        if not fila:
+            return None
+        candidatas = historial_estimaciones_entrega(conn, "PEDIDO", objeto_id, cliente_id)
+        candidatas.extend(f | {"origen": "COTIZACION"}
+                          for f in historial_estimaciones_entrega(conn, "COTIZACION", fila["cotizacion_id"], cliente_id))
+        return max(candidatas, key=lambda f: (f.get("creado") or "", f["id"])) if candidatas else None
+    if tipo_objeto == "COTIZACION":
+        historial = historial_estimaciones_entrega(conn, "COTIZACION", objeto_id, cliente_id)
+        return historial[0] if historial else None
     return None
 
 
@@ -950,12 +973,23 @@ def _registrar_oc(conn, cliente_id, cotizacion_id, oc_ref, items_oc, ahora, acto
         registrar(conn, actor, "EXPIRAR_COTIZACION", f"cotizacion:{otra['id']}", "EXPIRADA",
                   {"cotizacion_confirmada": cotizacion_id}, ahora)
     cur = conn.execute(
-        "INSERT INTO pedidos(cotizacion_id,cliente_id,oc_ref,estado,medio_pago,creado,actualizado,entrega_json) "
-        "VALUES (?,?,?,'EN_VALIDACION',?,?,?,?)",
+        "INSERT INTO pedidos(cotizacion_id,cliente_id,oc_ref,estado,medio_pago,creado,actualizado,entrega_json,"
+        "ruc_compromiso,cliente_compromiso) "
+        "SELECT ?,?,?,'EN_VALIDACION',?,?,?,?,c.ruc,c.empresa FROM clientes c WHERE c.id=?",
         (cotizacion_id, cliente_id, ref, medio_pago, _iso(ahora), _iso(ahora),
-         json.dumps(entrega, ensure_ascii=False)))
+         json.dumps(entrega, ensure_ascii=False), cliente_id))
     pid = cur.lastrowid
     conn.execute("UPDATE pedidos SET codigo=? WHERE id=?", (f"PED-{pid:04d}", pid))
+    estimacion = conn.execute(
+        "SELECT fecha_hasta FROM historial_estimaciones_entrega "
+        "WHERE cliente_id=? AND cotizacion_id=? ORDER BY id DESC LIMIT 1",
+        (cliente_id, cotizacion_id),
+    ).fetchone()
+    plazo_inicial = entrega["fecha"] if entrega_confirmada else None
+    if estimacion:
+        plazo_inicial = estimacion["fecha_hasta"]
+    if plazo_inicial:
+        conn.execute("UPDATE pedidos SET fecha_limite_inicial=? WHERE id=?", (plazo_inicial, pid))
     if config.CONFIRMAR_ENTREGA_OC:
         conn.execute("UPDATE entregas_por_confirmar SET pedido_id=? WHERE cliente_id=? AND oc_ref=?",
                      (pid, cliente_id, ref))
@@ -1000,6 +1034,7 @@ def _registrar_oc(conn, cliente_id, cotizacion_id, oc_ref, items_oc, ahora, acto
         _notificar(conn, cliente_id, "PEDIDO", "Orden de compra aceptada",
                    f"La OC {ref} fue aceptada. Puedes revisar el estado de tu pedido.", ahora,
                    cotizacion_id=cotizacion_id, pedido_id=pid)
+        correo_cotizaciones.encolar_pedido(conn, pid, "CONFIRMADO", ahora)
         return {"ok": True, "estado": "ACEPTADO", **_resumen_pedido(conn, pid)}
 
     parcial = [{"sku": e["sku"], "cantidad": e["disponible"]} for e in evidencia if e["disponible"] > 0]
@@ -1206,6 +1241,7 @@ def responder_alternativa(conn, cliente_id, pedido_id, acepta, ahora=None, actor
         _notificar(conn, cliente_id, "PEDIDO", "Entrega parcial aceptada",
                    "Registramos tu aceptación de las entregas parciales. SEGCAL coordinará contigo los siguientes pasos.",
                    ahora, pedido_id=pedido_id)
+        correo_cotizaciones.encolar_pedido(conn, pedido_id, "PARCIAL", ahora)
         return {"ok": True, "estado": "ACEPTADO_PARCIAL", **_resumen_pedido(conn, pedido_id)}
 
 
@@ -1285,6 +1321,8 @@ def cancelar_pedido(conn, cliente_id, pedido_id, ahora=None, actor=None):
         registrar(conn, actor, "CANCELAR_PEDIDO", f"pedido:{pedido_id}", "CANCELADO", {}, ahora)
         _notificar(conn, cliente_id, "PEDIDO", "Orden de compra cancelada",
                    "La orden de compra quedó cancelada.", ahora, pedido_id=pedido_id)
+        if ped["estado"] in ("ACEPTADO", "ACEPTADO_PARCIAL"):
+            correo_cotizaciones.encolar_pedido(conn, pedido_id, "CANCELADO", ahora)
         return {"ok": True, "estado": "CANCELADO", **_resumen_pedido(conn, pedido_id)}
 
 
@@ -1380,4 +1418,5 @@ def completar_saldo(conn, trabajador_id, pedido_id, ahora=None, inventario=None)
         _notificar(conn, ped["cliente_id"], "PEDIDO", "Pedido completo aceptado",
                    "SEGCAL confirmó que puede atender el pedido completo. Coordina la entrega con el equipo.",
                    ahora, pedido_id=pedido_id)
+        correo_cotizaciones.encolar_pedido(conn, pedido_id, "CONFIRMADO" if en_espera else "SALDO", ahora)
         return {"ok": True, "estado": "ACEPTADO", **_resumen_pedido(conn, pedido_id)}

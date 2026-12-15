@@ -17,6 +17,7 @@ OPENAI_TIMEOUT = float(os.getenv("OPENAI_TIMEOUT", "20"))
 DIAS_AVISO = int(os.getenv("DIAS_AVISO", "2"))                       # [PENDIENTE] confirmar
 HORAS_INVENTARIO_DESACTUALIZADO = int(os.getenv("HORAS_INVENTARIO_DESACTUALIZADO", "48"))  # [PENDIENTE]
 FECHA_SIMULADA = os.getenv("FECHA_SIMULADA", "").strip()
+EXIGIR_PEDIDO_COMERCIAL = os.getenv("PC4_EXIGIR_PEDIDO_COMERCIAL") == "1"
 
 ALERTAS_HORA = os.getenv("ALERTAS_HORA", "08:00")
 WHATSAPP_MODO = os.getenv("WHATSAPP_MODO", "simulado").lower()

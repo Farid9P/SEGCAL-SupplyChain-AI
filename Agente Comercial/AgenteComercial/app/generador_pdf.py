@@ -1,4 +1,4 @@
-"""Generación local de cotizaciones, pedidos y OT SEGCAL con identidad visual del agente."""
+"""Generación local de cotizaciones, pedidos y OC SEGCAL con identidad visual del agente."""
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
@@ -204,7 +204,7 @@ def pedido_pdf(pedido, cotizacion, cliente):
     def contenido(estilo):
         return [Spacer(1, 3 * mm),
                 _parrafo(f"Pedido SEGCAL: {pedido.get('codigo')}", estilo["normal"]),
-                _parrafo(f"OT/OC del cliente: {pedido.get('oc_ref')}", estilo["normal"]),
+                _parrafo(f"OC del cliente: {pedido.get('oc_ref')}", estilo["normal"]),
                 _parrafo(f"Cotización de origen: {pedido.get('cotizacion_codigo')}", estilo["normal"]),
                 _parrafo(f"Estado: {_estado(pedido.get('estado'))} · Pago: {pedido.get('medio_pago')}", estilo["normal"]),
                 Paragraph("Detalle del pedido", estilo["seccion"]), _tabla_lineas(lineas, estilo),
@@ -214,12 +214,12 @@ def pedido_pdf(pedido, cotizacion, cliente):
     return _renderizar("PEDIDO SEGCAL", pedido.get("codigo", ""), cliente, contenido)
 
 
-def _tabla_ot_logistica(lineas, cotizacion, estilo):
+def _tabla_oc_logistica(lineas, cotizacion, estilo):
     precios = {fila["sku"]: fila for fila in (cotizacion or {}).get("lineas", [])}
-    cabecera = ParagraphStyle("SegcalOTCabecera", parent=estilo["celda"], fontName="Helvetica-Bold",
+    cabecera = ParagraphStyle("SegcalOCCabecera", parent=estilo["celda"], fontName="Helvetica-Bold",
                               fontSize=7.5, leading=9, textColor=VERDE_OSCURO)
-    celda = ParagraphStyle("SegcalOTCelda", parent=estilo["celda"], fontSize=7.5, leading=9)
-    derecha = ParagraphStyle("SegcalOTDerecha", parent=estilo["derecha"], fontSize=7.5, leading=9)
+    celda = ParagraphStyle("SegcalOCCelda", parent=estilo["celda"], fontSize=7.5, leading=9)
+    derecha = ParagraphStyle("SegcalOCDerecha", parent=estilo["derecha"], fontSize=7.5, leading=9)
     titulos = ["Código", "Descripción", "Cantidad", "Unidad", "Precio unit. (S/)", "Importe (S/)"]
     datos = [[Paragraph(t, cabecera) for t in titulos]]
     for linea in lineas or []:
@@ -254,7 +254,7 @@ def _tabla_ot_logistica(lineas, cotizacion, estilo):
     return tabla
 
 
-def ot_segcal_pdf(pedido, cliente, cotizacion=None):
+def oc_segcal_pdf(pedido, cliente, cotizacion=None, titulo="ORDEN DE COMPRA SEGCAL"):
     referencia = str(pedido.get("oc_ref") or "").strip()
     if referencia and not referencia.upper().startswith("OC"):
         referencia = f"OC {referencia}"
@@ -286,8 +286,7 @@ def ot_segcal_pdf(pedido, cliente, cotizacion=None):
             ("RIGHTPADDING", (0, 0), (-1, -1), 6), ("TOPPADDING", (0, 0), (-1, -1), 6),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
         ]))
-        aviso_enlace = ("La referencia de OC permite vincular este pedido automáticamente en Logística. "
-                        "Cárguelo como OC solo si esa referencia aún no existe allí.")
+        aviso_enlace = "Comercial envía a Logística el pedido con su folio PED y la OC vinculada."
         if not pedido.get("id_orden_logistica"):
             aviso_enlace = ("La referencia de OC no tiene un formato numérico reconocible para Logística. "
                             "Revise el ID ORDEN durante la importación.")
@@ -303,6 +302,6 @@ def ot_segcal_pdf(pedido, cliente, cotizacion=None):
         return [Spacer(1, 3*mm), Paragraph("Datos para Logística", estilo["seccion"]), tabla_meta,
                 Spacer(1, 5*mm), _parrafo("Proveedor: SEGCAL S.A.C.", estilo["normal"]),
                 Paragraph("Detalle de productos solicitados", estilo["seccion"]),
-                _tabla_ot_logistica(pedido.get("lineas", []), cotizacion, estilo),
+                _tabla_oc_logistica(pedido.get("lineas", []), cotizacion, estilo),
                 Spacer(1, 5*mm), nota]
-    return _renderizar("ORDEN DE TRABAJO SEGCAL", pedido.get("codigo", ""), cliente, contenido)
+    return _renderizar(titulo, pedido.get("codigo", ""), cliente, contenido)

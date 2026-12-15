@@ -2,11 +2,21 @@
 {% block titulo %}Pedido {{ p.codigo }}{% endblock %}
 {% block contenido %}
 <p class="migas"><a href="{{ url_for('cliente_pedidos') }}">← Mis pedidos</a></p>
-<section class="tarjeta"><h2>Estado logístico</h2>{% if p.logistica and p.logistica.estado != 'NO_DISPONIBLE' %}<p>{{ p.logistica.estado | lower | replace('_',' ') | capitalize }}</p>{% if p.logistica.incidente %}<p class="aviso atencion">Tu pedido tiene una incidencia. El equipo de SEGCAL la revisará y te informará por los canales habituales.</p>{% endif %}{% if p.logistica.fuente == 'LOCAL_SINTETICO' %}<p class="nota">Escenario local sintético de prueba; no es un estado real de despacho.</p>{% endif %}{% else %}<p class="nota">No hay una conexión validada con Logística; el estado del despacho no está disponible.</p>{% endif %}</section>
+<section class="tarjeta">
+  <h2>Estado logístico</h2>
+  {% if p.logistica and p.logistica.estado != 'NO_DISPONIBLE' %}
+  <p>{{ p.logistica.estado | lower | replace('_',' ') | capitalize }}</p>
+  {% if p.fecha_entrega_real %}<p><strong>Entrega confirmada</strong> · {{ p.fecha_entrega_real | fecha }}</p>{% endif %}
+  {% if p.logistica.incidencia %}<p class="aviso atencion">El equipo de SEGCAL revisará la incidencia de tu pedido.</p>{% endif %}
+  {% if p.logistica.fuente == 'LOCAL_SINTETICO' %}<p class="nota">Escenario local de prueba.</p>{% endif %}
+  {% else %}<p class="nota">Todavía no hay una actualización de despacho disponible.</p>{% endif %}
+  {% include "_guias_despacho.html" %}
+</section>
 {% if p.estimacion_entrega %}<section class="tarjeta"><h2>Ventana estimada de entrega</h2><p><strong>{{ p.estimacion_entrega.fecha_desde | fecha }}{% if p.estimacion_entrega.fecha_hasta != p.estimacion_entrega.fecha_desde %} al {{ p.estimacion_entrega.fecha_hasta | fecha }}{% endif %}</strong></p><p class="nota">Es una estimación orientativa registrada por el equipo comercial y puede cambiar. No es una fecha garantizada.</p></section>{% endif %}
 <h1>Pedido SEGCAL {{ p.codigo }} <span class="etiqueta {{ p.estado | lower }}">{{ p.estado | estado }}</span></h1>
 <p class="acciones"><a class="primario enlace-boton" href="{{ url_for('descargar_pedido_pdf', ped_id=p.pedido_id) }}">Descargar pedido PDF</a>
-  <a class="secundario enlace-boton" href="{{ url_for('descargar_ot_segcal_pdf', ped_id=p.pedido_id) }}">Descargar OT SEGCAL</a></p>
+  <a class="secundario enlace-boton" href="{{ url_for('descargar_oc_segcal_pdf', ped_id=p.pedido_id) }}">Descargar OC SEGCAL</a></p>
+{% with tipo_correo='PEDIDO', objeto_correo=p.pedido_id %}{% include "_historial_correo.html" %}{% endwith %}
 
 <section class="tarjeta">
   <dl class="datos">

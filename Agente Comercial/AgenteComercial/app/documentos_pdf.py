@@ -12,9 +12,9 @@ from . import pdf_contacto
 from .bitacora import registrar
 from .db import transaccion
 
-TIPOS_DOCUMENTO = {"OT_CLIENTE", "COTIZACION"}
+TIPOS_DOCUMENTO = {"OC_CLIENTE", "COTIZACION"}
 _REFERENCIA = re.compile(
-    r"(?<![A-Z0-9])(?:COT|PED|OC|OT)(?:[\s#:_-]+[A-Z0-9]+|[0-9]+[A-Z0-9]*)(?:[-/][A-Z0-9]+)*(?![A-Z0-9])",
+    r"(?<![A-Z0-9])(?:COT|PED|OC)(?:[\s#:_-]+[A-Z0-9]+|[0-9]+[A-Z0-9]*)(?:[-/][A-Z0-9]+)*(?![A-Z0-9])",
     re.I,
 )
 
@@ -36,8 +36,8 @@ def _referencias(texto):
 
 def _tipo_detectado(texto):
     normal = _normalizar(texto)
-    if re.search(r"\bORDEN\s+DE\s+TRABAJO\b|\bOT\s+DEL\s+CLIENTE\b", normal):
-        return "OT_CLIENTE"
+    if re.search(r"\bORDEN\s+DE\s+COMPRA\b|\bOC\s+DEL\s+CLIENTE\b", normal):
+        return "OC_CLIENTE"
     if re.search(r"\bCOTIZACION\b|\bPRESUPUESTO\b", normal):
         return "COTIZACION"
     return "NO_IDENTIFICADO"
@@ -110,7 +110,7 @@ def _enlazar(conn, cliente_id, referencias):
             ).fetchone()
             if fila:
                 pedido_id, cotizacion_id = fila["id"], fila["cotizacion_id"]
-        elif referencia.startswith(("OC-", "OT-", "OC/", "OT/")):
+        elif referencia.startswith(("OC-", "OC/")):
             fila = conn.execute(
                 "SELECT id,cotizacion_id FROM pedidos WHERE cliente_id=? AND upper(oc_ref)=?",
                 (cliente_id, referencia),
@@ -144,7 +144,7 @@ def interpretar(contenido, tipo, conn, cliente_id):
 
 
 def mensaje_resumen(nombre, resumen):
-    etiquetas = {"OT_CLIENTE": "OT del cliente", "COTIZACION": "cotización"}
+    etiquetas = {"OC_CLIENTE": "OC del cliente", "COTIZACION": "cotización"}
     referencias = resumen.get("referencias") or []
     lineas = resumen.get("lineas") or []
     texto = f"Recibí {nombre} y lo leí como {etiquetas.get(resumen['tipo'], 'documento')}."

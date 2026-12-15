@@ -19,7 +19,7 @@ import unicodedata
 from datetime import datetime
 from decimal import Decimal
 
-from . import config, edicion_cotizacion_chat, ia, integraciones as integraciones_sie, logistica_directa, motor_reglas as mr, notificaciones
+from . import config, consultas_chat, edicion_cotizacion_chat, ia, integraciones as integraciones_sie, logistica_directa, motor_reglas as mr, notificaciones
 from .bitacora import registrar
 from .textos import diferencia, soles
 
@@ -336,7 +336,8 @@ def opciones(conn, cid, asesor_id=None):
         if asesor_id is not None:
             placeholder = "Crea cotizaciones, prepara pedidos o actualiza ventanas de entrega…"
             botones = [("consultar_stock", "Consultar stock por producto"),
-                       ("armar", "Crear cotización"), ("mis_cot", "Ver cotizaciones del cliente"), menu]
+                       ("armar", "Crear cotización"), ("mis_cot", "Ver cotizaciones del cliente"),
+                       ("crear_pedido", "Preparar pedido desde una OC")]
         else:
             botones = list(MENU_BOTONES)
             if d["borrador"]:
@@ -482,7 +483,7 @@ def _etiqueta(accion):
 
 
 def procesar(conn, cliente_id, accion=None, texto=None, form=None, ahora=None, interprete=None, visitante=False,
-             inventario=None, agentes_integrados=None, asesor_id=None, recordatorio_financiero=False):
+             inventario=None, agentes_integrados=None, asesor_id=None, recordatorio_financiero=False, orientador=None):
     """Procesa un clic (accion) o un texto del cliente y deja la respuesta del asistente en el historial.
 
     `interprete` (opcional) clasifica el texto y puede exponer `.redactar(contexto_motor)`. Sin él, o si falla, se usan
@@ -549,7 +550,7 @@ def procesar(conn, cliente_id, accion=None, texto=None, form=None, ahora=None, i
         # se captura en DATOS_VISITANTE, estado que termina arriba sin llamar a ninguna operación de IA.
         interprete_turno = None if asesor_id is not None or _parece_dato_personal(t) else interprete
         resp, estado, d = _por_texto(conn, cliente_id, actor, ahora, t, estado, d, interprete_turno, inventario,
-                                     agentes_integrados, asesor_id)
+                                     agentes_integrados, asesor_id, visitante=visitante, orientador=orientador)
         if interprete_turno is not None and not _parece_dato_personal(resp):
             resp = _redactar_respuesta(conn, cliente_id, actor, ahora, resp, estado, d, interprete_turno)
     _decir(conn, cliente_id, "bot", resp, ahora, asesor_id)
@@ -735,17 +736,21 @@ def importar_borrador(conn, cid, items, ahora=None):
     return {"ok": True}
 
 
-def _lista_cotizable(conn, cid, proposito, d):
+def _lista_cotizable(conn, cid, proposito, d, asesor=False):
     if proposito == "desc" and not mr.solicitud_comercial_habilitada(conn, "DESCUENTO"):
         return "Gerencia deshabilitó temporalmente las nuevas solicitudes de descuento.", "MENU", d
     if proposito == "cred" and not mr.solicitud_comercial_habilitada(conn, "CREDITO"):
         return "Gerencia deshabilitó temporalmente las nuevas solicitudes de crédito.", "MENU", d
     vig = _vigentes(conn, cid)
     if not vig:
+        if asesor and proposito == "oc":
+            return "Este cliente no tiene una cotización vigente para validar su OC. Primero crea una cotización.", "MENU", d
         if proposito == "editar":
             return ("No tienes cotizaciones vigentes para modificar. Las que ya generaron pedido quedan protegidas.", "MENU", d)
         return ("No tienes cotizaciones vigentes. Primero armemos una: elige «Armar una cotización».", "MENU", d)
     d["proposito"] = proposito
+    if asesor and proposito == "oc":
+        return "¿Con qué cotización vigente quieres validar la OC del cliente?", "ELEGIR_COT", d
     verbo = {"oc": "enviar tu orden de compra", "desc": "pedir el descuento", "cred": "pedir el crédito",
              "editar": "modificar"}[proposito]
     return (f"¿Sobre cuál cotización quieres {verbo}?", "ELEGIR_COT", d)
@@ -902,6 +907,8 @@ def _por_accion(conn, cid, actor, ahora, accion, estado, d, form, inventario=Non
     if nombre == "crear_pedido":
         if asesor_id is None:
             return "Esa opción solo está disponible en la atención del asesor.", estado, d
+        if estado == "MENU":
+            return _lista_cotizable(conn, cid, "oc", d, asesor=True)
         cot, motivo = _cotizacion_vigente(conn, cid, d.get("cot_id", 0))
         if not cot:
             return motivo, "MENU", d
@@ -920,7 +927,7 @@ def _por_accion(conn, cid, actor, ahora, accion, estado, d, form, inventario=Non
             pendiente = d.pop("cambio_pendiente", None)
             return _iniciar_edicion_cotizacion(conn, cid, cot["cotizacion_id"], d, pendiente)
         valor = d.pop("valor_pendiente", None)          # p. ej. «quiero 10 % de descuento»: ya no hace falta volver a preguntarlo
-        resp, nuevo, d = _iniciar_proposito(conn, cid, cot, d.get("proposito", "oc"), d)
+        resp, nuevo, d = _iniciar_proposito(conn, cid, cot, d.get("proposito", "oc"), d, asesor=asesor_id is not None)
         if valor is not None and nuevo in ("DESC_PCT", "CRED_DIAS"):
             return _por_texto(conn, cid, actor, ahora, str(valor), nuevo, d, None, inventario)
         return resp, nuevo, d
@@ -1245,7 +1252,7 @@ def _asesor_agregar_solicitud(conn, d, termino, cantidad, inventario=None):
 
 
 def _por_texto_asesor(conn, cid, actor, ahora, texto, estado, d, inventario=None, agentes_integrados=None,
-                      asesor_id=None):
+                      asesor_id=None, orientador=None):
     n = _norm(texto)
     solicitud_texto = re.sub(r"^(?:quiero|necesito)\s+cotizar\s+", "cotizar ", texto, flags=re.I)
     solicitud = _producto_y_cantidad(solicitud_texto)
@@ -1257,14 +1264,17 @@ def _por_texto_asesor(conn, cid, actor, ahora, texto, estado, d, inventario=None
             return _por_accion(conn, cid, actor, ahora, "armar", estado, d, {}, inventario,
                                agentes_integrados, asesor_id)
         if _ASESOR_RE_PEDIDO.search(n):
-            return _lista_cotizable(conn, cid, "oc", d)
+            return _lista_cotizable(conn, cid, "oc", d, asesor=True)
         if solicitud:
             return _asesor_agregar_solicitud(conn, d, solicitud[0], solicitud[1], inventario)
         if re.search(r"\b(?:buscar|agregar|anadir|cotizar|cotiza)\b", n):
             return _por_accion(conn, cid, actor, ahora, "armar", estado, d, {}, inventario,
                                agentes_integrados, asesor_id)
-        return ("Puedo crear una cotización para este cliente, revisar las existentes o preparar un pedido. "
-                "Dime el producto y la cantidad, o usa las opciones rápidas.", "MENU", d)
+        if orientador and consultas_chat.es_pregunta(texto):
+            return orientador(texto, "asesor"), estado, d
+        return ("No identifiqué el dato de este cliente. Puedes preguntar por un folio ESC, COT o PED, indicar "
+                "el producto y la cantidad, o revisar Cotizaciones y OC o Pedidos y entregas en Gestión manual.",
+                "MENU", d)
 
     if estado == "BUSCAR":
         if solicitud:
@@ -1338,7 +1348,11 @@ def _por_texto_asesor(conn, cid, actor, ahora, texto, estado, d, inventario=None
         if RE_GENERAR.search(n):
             return _por_accion(conn, cid, actor, ahora, "armar", estado, d, {}, inventario,
                                agentes_integrados, asesor_id)
-        return "¿Quieres modificar esta cotización o validar la OC del cliente para crear el pedido?", estado, d
+        if orientador and consultas_chat.es_pregunta(texto):
+            return orientador(texto, "asesor"), estado, d
+        return ("No pude identificar qué dato buscas. Para consultar una decisión, escribe «¿Aprobaron el "
+                "escalamiento de COT-0007?». Para modificar la cotización o registrar una OC, usa las opciones de la "
+                "cotización. Puedes comprobar sus versiones en Gestión manual → Cotizaciones y OC."), estado, d
 
     if estado == "OC_FORM":
         if re.fullmatch(r"(?:cancelar|no,? cancelar|volver)[.! ]*", n):
@@ -1561,9 +1575,7 @@ def _despachar(conn, cid, actor, ahora, interp, texto, estado, d, inventario=Non
 
 
 def _por_texto(conn, cid, actor, ahora, t, estado, d, interprete=None, inventario=None, agentes_integrados=None,
-               asesor_id=None):
-    d.pop("valor_pendiente", None)
-    d.pop("cantidad_pendiente", None)
+               asesor_id=None, *, visitante=False, orientador=None):
     n = _norm(t)
     if INYECCION.search(n):                                       # primer filtro: reglas del código; la IA ni se entera
         if asesor_id is not None:
@@ -1572,8 +1584,14 @@ def _por_texto(conn, cid, actor, ahora, t, estado, d, interprete=None, inventari
             return ("No puedo cambiar precios, condiciones ni reglas por una instrucción del chat. "
                     "Puedo ayudarte a revisar o editar una cotización vigente."), "MENU", d
         return _rechazar_manipulacion(conn, cid, actor, ahora, t, d)
+    rol = "asesor" if asesor_id is not None else ("visitante" if visitante else "cliente")
+    consulta = consultas_chat.responder(conn, t, rol=rol, cliente_id=cid, cotizacion_id=d.get("cot_id"))
+    if consulta is not None:
+        return consulta, estado, d
+    d.pop("valor_pendiente", None)
+    d.pop("cantidad_pendiente", None)
     if asesor_id is not None:
-        respuesta_entrega = _actualizar_estimacion_asesor(conn, cid, asesor_id, ahora, t)
+        respuesta_entrega = None if consultas_chat.es_pregunta(t) else _actualizar_estimacion_asesor(conn, cid, asesor_id, ahora, t)
         if respuesta_entrega is not None:
             return respuesta_entrega, estado, d
         respuesta_stock = _procesar_consulta_stock_asesor(conn, t, estado, d, inventario)
@@ -1606,7 +1624,8 @@ def _por_texto(conn, cid, actor, ahora, t, estado, d, interprete=None, inventari
             d["cambio_pendiente"] = t
         return _lista_cotizable(conn, cid, "editar", d)
     if asesor_id is not None:
-        return _por_texto_asesor(conn, cid, actor, ahora, t, estado, d, inventario, agentes_integrados, asesor_id)
+        return _por_texto_asesor(conn, cid, actor, ahora, t, estado, d, inventario, agentes_integrados,
+                                asesor_id, orientador)
     if estado == "CANTIDAD":
         m_ = RE_CANTIDAD.match(t)
         if not m_ or int(m_.group(1)) < 1:
@@ -1718,6 +1737,9 @@ def _router(conn, cid, actor, ahora, t, n, estado, d, agentes_integrados=None):
         return _por_accion(conn, cid, actor, ahora, "catalogo", estado, d, {})
     if RE_SALUDO.match(n):
         return "¡Hola! ¿En qué te ayudo?", "MENU", d
+    if consultas_chat.es_pregunta(t) and re.search(r"\w", n):
+        return ("No encontré un dato del sistema para responder esa pregunta. Indica el folio COT, PED o ESC, "
+                "describe el producto, o usa «Hablar con una persona»."), estado, d
     if len(t) >= 2:
         texto, e, d = _buscar(conn, t, d)
         return "Tomé lo que escribiste como un producto a buscar. " + texto, e, d
