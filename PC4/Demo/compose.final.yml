@@ -1,4 +1,6 @@
 services:
+  mantenimiento:
+    ports: !reset []
   comercial:
     ports: !reset []
   logistica:
@@ -9,4 +11,4 @@ services:
     ports: !reset []
   acceso:
     ports: !override
-      - "127.0.0.1:15026:8080"
+      - "127.0.0.1:${SEGCAL_PUERTO:-15029}:8080"

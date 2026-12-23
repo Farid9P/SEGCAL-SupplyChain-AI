@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block titulo %}Resumen{% endblock %}
+{% block contenido %}
+<header class="portada">
+  <div><h1>Mantenimiento de activos</h1><p>Consulta la disponibilidad y organiza las revisiones y reparaciones de SEGCAL.</p></div>
+  <a class="boton" href="{{ url_for('asistente') }}">Abrir asistente <span aria-hidden="true">→</span></a>
+</header>
+{% if config.DATOS_DEMO %}<p class="modo">La base puede incluir activos ficticios de demostración.</p>{% endif %}
+<section class="cuadros" aria-label="Resumen de mantenimiento">
+  <a class="cuadro" href="{{ url_for('activos') }}"><span class="ficha-icono">◇</span><span class="cifra">{{ activos | length }}</span><span>Activos vigentes</span></a>
+  <a class="cuadro" href="{{ url_for('calendario') }}"><span class="ficha-icono">▣</span><span class="cifra">{{ planes | length }}</span><span>Revisiones vencidas o próximas</span></a>
+  <a class="cuadro" href="{{ url_for('averias') }}"><span class="ficha-icono atencion">!</span><span class="cifra">{{ averias | length }}</span><span>Averías abiertas</span></a>
+  <a class="cuadro" href="{{ url_for('averias') }}#ordenes"><span class="ficha-icono">☷</span><span class="cifra">{{ ordenes | length }}</span><span>Órdenes abiertas</span></a>
+</section>
+<section class="panel">
+  <div class="encabezado-seccion"><h2>Operaciones frecuentes</h2></div>
+  <div class="acciones">
+    <a class="boton" href="{{ url_for('operacion', accion='alta') }}">Dar de alta un activo</a>
+    <a class="boton secundaria" href="{{ url_for('operacion', accion='plan') }}">Crear plan preventivo</a>
+    <a class="boton secundaria" href="{{ url_for('operacion', accion='averia') }}">Reportar avería</a>
+  </div>
+</section>
+<section class="panel">
+  <div class="encabezado-seccion"><h2>Disponibilidad de activos</h2><a href="{{ url_for('activos') }}">Ver todos</a></div>
+  {% if activos %}<div class="tabla"><table>
+    <thead><tr><th>Activo</th><th>Tipo</th><th>Ubicación</th><th>Estado</th><th>Posiciones</th></tr></thead>
+    <tbody>
+      {% for a in activos[:8] %}<tr>
+        <td><a class="codigo" href="{{ url_for('detalle', codigo=a.codigo) }}">{{ a.codigo }}</a><small>{{ a.nombre }}</small></td>
+        <td>{{ tipos[a.tipo] }}</td><td>{{ a.ubicacion }}</td>
+        <td><span class="estado {{ a.estado|lower }}">{{ estado(a.estado) }}</span></td>
+        <td>{{ a.habilitadas ~ ' de ' ~ a.capacidad if a.capacidad is not none else '—' }}</td>
+      </tr>{% endfor %}
+    </tbody>
+  </table></div>{% else %}<p class="vacio">Aún no hay activos vigentes. Empieza dando de alta uno.</p>{% endif %}
+</section>
+{% endblock %}

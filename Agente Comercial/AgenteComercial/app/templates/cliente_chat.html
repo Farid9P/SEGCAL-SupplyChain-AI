@@ -66,12 +66,51 @@
         <small>Hasta 2 MB y 6 páginas. El archivo se procesa localmente, se guarda en esta atención y no se envía a OpenAI. Los PDF escaneados deben transcribirse manualmente.</small>
       </form>
     </details>
+    {% if not visitante %}
+    <details class="chat-plegable pdf-plegable">
+      <summary>Cargar cotización en PDF y registrarla</summary>
+      <form method="post" action="{{ url_for('cliente_chat_cotizacion_pdf') }}" enctype="multipart/form-data" class="pdf-contacto" data-typing="true">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>PDF digital de la cotización
+          <input type="file" name="documento_pdf" accept="application/pdf,.pdf" required>
+        </label>
+        <button type="submit" class="secundario">Registrar cotización</button>
+        <small>Solo se registra si cada producto trae código, cantidad y un precio unitario igual al del catálogo. Si algo no coincide, no se crea nada y te digo qué revisar. Hasta 2 MB y 6 páginas; se procesa localmente.</small>
+      </form>
+    </details>
+    {% endif %}
+    {% if not visitante %}
+    <details class="chat-plegable pdf-plegable">
+      <summary>Enviar mi OC en PDF</summary>
+      <form method="post" action="{{ url_for('cliente_chat_oc_pdf') }}" enctype="multipart/form-data" class="pdf-contacto" data-typing="true">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>PDF digital de tu orden de compra
+          <input type="file" name="documento_pdf" accept="application/pdf,.pdf" required>
+        </label>
+        <button type="submit" class="secundario">Enviar y validar OC</button>
+        <small>La OC debe traer código de producto, cantidad y precio por línea, y el medio de pago. Se compara con la cotización indicada (o con tu única cotización vigente de esos productos). Si no coincide, no se crea el pedido y se avisa a SEGCAL. Después confirmas los datos de entrega. Hasta 2 MB y 6 páginas.</small>
+      </form>
+    </details>
+    {% endif %}
     {% if op.form %}
     <form method="post" action="{{ url_for(chat_endpoint) }}" class="oc-form" data-typing="true">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <h2>Tu orden de compra · {{ op.form.codigo }}</h2>
-      <p class="nota">Ingresa la referencia que aparece en tu propia OC. Al registrarla, SEGCAL genera automáticamente el folio interno PED-####. Los valores vienen de la cotización y se validan antes de crear el pedido.</p>
-      <label>Número de tu OC <input type="text" name="oc_ref" maxlength="40" required placeholder="ej. OC-2026-0147" autocomplete="off"></label>
+      {% if op.form.desde_pdf %}
+      <p class="nota">Leí tu OC en PDF y coincide con la cotización. SEGCAL le asignó el número <strong>{{ op.form.oc_ref }}</strong>. Solo falta completar y confirmar los datos de entrega para generar el pedido. Si cancelas, puedes confirmarlos después desde tu cotización.</p>
+      <p><strong>Medio de pago (según tu OC):</strong>
+        {% for valor, etiqueta in op.form.medios_pago %}{% if valor == op.form.medio_pago_pdf %}{{ etiqueta }}{% endif %}{% endfor %}</p>
+      <div class="tabla-ancha"><table>
+        <caption class="solo-lector">Líneas de tu OC</caption>
+        <thead><tr><th>Producto</th><th class="der">Cantidad</th><th class="der">Precio unit. (sin IGV)</th></tr></thead>
+        <tbody>
+        {% for l in op.form.lineas %}
+          <tr><td>{{ l.descripcion }}</td><td class="der">{{ l.cantidad }}</td><td class="der">S/ {{ l.precio }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      {% else %}
+      <p class="nota">SEGCAL asigna automáticamente el número de tu OC y el folio interno PED-####. Los valores vienen de la cotización y se validan antes de crear el pedido.</p>
       <label>Medio de pago
         <select name="medio_pago" required>
           <option value="">Selecciona un medio de pago</option>
@@ -89,12 +128,13 @@
         {% endfor %}
         </tbody>
       </table></div>
+      {% endif %}
       {% if confirmar_entrega_oc %}
       {% set entrega_cliente = true %}
       {% include "_entrega_oc.html" %}
       {% endif %}
       <div class="acciones">
-        <button type="submit" name="accion" value="oc_enviar" class="primario">Enviar mi OC</button>
+        <button type="submit" name="accion" value="oc_enviar" class="primario">{{ 'Confirmar entrega y generar pedido' if op.form.desde_pdf else 'Enviar mi OC' }}</button>
         {% if op.form.solicitar_credito_30 %}<button type="submit" name="accion" value="credito_30" formnovalidate class="secundario">Solicitar crédito a 30 días</button>{% endif %}
       </div>
     </form>

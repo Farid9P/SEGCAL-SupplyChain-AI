@@ -171,10 +171,10 @@ def guardar_guia(conn, d: dict, forzar: bool = False) -> dict:
     if errores and not forzar:
         raise PermissionError(json.dumps(obs, ensure_ascii=False))
     guia = conn.execute(
-        "INSERT INTO guias (id_guia, id_orden, fecha_traslado, cliente_ruc, cliente_nombre, placa, conductor) "
-        "VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (id_guia) DO NOTHING",
+        "INSERT INTO guias (id_guia, id_orden, fecha_traslado, cliente_ruc, cliente_nombre, placa, conductor, origen) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (id_guia) DO NOTHING",
         (d["id_guia"], d["id_orden"], fecha_traslado, d.get("cliente_ruc"),
-         d.get("cliente_nombre"), d.get("placa"), d.get("conductor")),
+         d.get("cliente_nombre"), d.get("placa"), d.get("conductor"), d.get("origen", "pdf")),
     )
     if not guia.rowcount:
         raise ValueError("No se puede guardar: Guía duplicada.")

@@ -32,6 +32,25 @@ def crear_app(agentes, mapa, token):
     def estado():
         return {"servicio": "orquestador", "flujo": "pc4"}
 
+    @app.post("/api/finanzas/estado-cliente")
+    def estado_cliente():
+        from urllib.request import Request, urlopen
+        import json
+        datos = request.get_json(silent=True)
+        cid = datos.get("cliente_id") if isinstance(datos, dict) else None
+        if type(cid) is not int or not 0 < cid < 2**63:
+            abort(400)
+        url = os.environ.get("SIE_FINANZAS_URL", "").rstrip("/")
+        if not url:
+            abort(503)
+        try:
+            req = Request(f"{url}/api/interna/estado-cliente/{cid}",
+                          headers={"Authorization": "Bearer " + token})
+            with urlopen(req, timeout=1.5) as respuesta:
+                return json.load(respuesta)
+        except (OSError, ValueError):
+            return {"error": "Finanzas no disponible"}, 503
+
     @app.get("/api/pc4/despachos")
     def despachos():
         try:
@@ -55,6 +74,18 @@ def crear_app(agentes, mapa, token):
         if not re.fullmatch(r"\d{4}-\d{6}", orden):
             abort(400)
         return verificar_expediente(agentes, orden, mapa)
+
+    @app.get("/api/pc4/seguimiento")
+    def consultar_seguimiento():
+        import sqlite3
+        from seguimiento import seguimiento
+        try:
+            vista = seguimiento(request.args.get("caso"), agentes, mapa, token)
+        except sqlite3.Error:
+            return {"error": "Comercial no disponible"}, 503
+        if vista is None:
+            abort(404)
+        return vista, 200, {"Cache-Control":"no-store"}
 
     return app
 

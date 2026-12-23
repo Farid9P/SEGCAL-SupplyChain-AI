@@ -99,7 +99,7 @@ def _comparar_lineas(pedido, guia, mapa):
     return lineas, motivos
 
 
-def verificar_expediente(agentes, orden, mapa):
+def verificar_expediente(agentes, orden, mapa, *, pedido_local=None):
     resultado = {"orden": orden, "eventos": [], "guias": [], "pedido": None, "guia": None, "lineas": []}
     motivos = []
     responsable = "Orquestador"
@@ -113,6 +113,8 @@ def verificar_expediente(agentes, orden, mapa):
             if contenido["id_orden"] != orden:
                 continue
             guia_id = contenido["id_guia"]
+            if not isinstance(guia_id, str) or not guia_id.strip() or len(guia_id) > 100:
+                raise ValueError
             por_guia.setdefault(guia_id, []).append(contenido)
             resultado["eventos"].append(evento["id_evento"])
         resultado["guias"] = list(por_guia)
@@ -120,42 +122,60 @@ def verificar_expediente(agentes, orden, mapa):
         motivos.append("Logística: la bandeja del pedido no está disponible o tiene datos inválidos.")
         por_guia = {}
     try:
-        pedido = agentes.pedido(orden)
-        if pedido["id_orden"] != orden or pedido["estado"] != "ACEPTADO" or pedido["moneda"] != "PEN":
+        pedido = agentes.pedido(orden) if pedido_local is None else pedido_local
+        if pedido["id_orden"] != orden or pedido["estado"] != ("ACEPTADO" if pedido_local is None else "ACEPTADO_PARCIAL") or pedido["moneda"] != "PEN":
             raise ValueError
         resultado["pedido"] = pedido
     except (OSError, ValueError, KeyError, TypeError):
         motivos.append("Comercial: falta un pedido aceptado y consultable para esta OC.")
         responsable = "Comercial"
-    if len(por_guia) != 1:
-        motivos.append("Logística: se requiere una sola guía vinculada al pedido.")
+    # Un folio se cuenta una sola vez, aunque se reenvíe su evento.
+    documentos = []
+    eventos = []
+    try:
+        cierres = 0
+        for folio in sorted(por_guia):
+            filas = por_guia[folio]
+            if any(e != filas[0] for e in filas) or type(filas[0].get("completo")) is not bool:
+                raise ValueError
+            cierres += int(filas[0]["completo"])
+            documento = agentes.guia(folio)
+            if (documento["id_orden"] != orden or documento["id_guia"] != folio
+                    or not documento["items"] or not isinstance(documento["items"], list)):
+                raise ValueError
+            if len(por_guia) > 1:
+                datetime.strptime(documento["fecha_traslado"], "%Y-%m-%d")
+            documentos.append(documento)
+            eventos.extend(filas)
+        if cierres != 1:
+            raise ValueError
+        resultado["guia"] = dict(documentos[0])
+        if len(documentos) > 1:
+            resultado["guia"].update(
+                id_guia=" + ".join(sorted(por_guia)), folios=sorted(por_guia),
+                fecha_traslado=max(g["fecha_traslado"] for g in documentos),
+                items=[item for g in documentos for item in g["items"]])
+    except (OSError, ValueError, KeyError, TypeError):
+        motivos.append("Logística: guía no disponible, datos inválidos o despacho con saldo pendiente.")
         if responsable == "Orquestador":
             responsable = "Logística"
-    else:
-        guia_id, eventos = next(iter(por_guia.items()))
-        try:
-            guia = agentes.guia(guia_id)
-            if (guia["id_orden"] != orden or guia["id_guia"] != guia_id
-                    or not all(e.get("completo") is True for e in eventos)):
-                raise ValueError
-            resultado["guia"] = guia
-        except (OSError, ValueError, KeyError, TypeError):
-            motivos.append("Logística: guía no disponible, incompatible o despacho parcial.")
-            if responsable == "Orquestador":
-                responsable = "Logística"
     pedido, guia = resultado["pedido"], resultado["guia"]
     if pedido and guia:
         ruc_pedido, ruc_guia = (normalizar(d.get("cliente_ruc")) for d in (pedido, guia))
         cliente_pedido, cliente_guia = normalizar(pedido.get("cliente")), normalizar(guia.get("cliente_nombre"))
         coincide_cliente = (ruc_pedido == ruc_guia if ruc_pedido and ruc_guia
                             else bool(cliente_pedido) and cliente_pedido == cliente_guia)
+        for documento in documentos[1:]:
+            ruc = normalizar(documento.get("cliente_ruc"))
+            coincide_cliente &= (ruc == ruc_pedido if ruc and ruc_pedido else
+                                  bool(cliente_pedido) and cliente_pedido == normalizar(documento.get("cliente_nombre")))
         if not coincide_cliente:
             motivos.append("La identidad del cliente de la guía no coincide con el pedido comercial.")
             responsable = "Comercial y Logística"
         esperado = {"oc_ref": pedido.get("oc_ref"), "pedido_comercial": pedido.get("codigo"),
                     "cotizacion": pedido.get("cotizacion"), "version": pedido.get("version")}
         if (not all(esperado.values()) or type(esperado["version"]) is not int or esperado["version"] < 1
-                or pedido.get("trazabilidad") != esperado or guia.get("trazabilidad") != esperado
+                or pedido.get("trazabilidad") != esperado or any(g.get("trazabilidad") != esperado for g in documentos)
                 or any(e.get("trazabilidad") not in (None, esperado) for e in eventos)):
             motivos.append("Revisa el vínculo de OC, pedido y versión de cotización entre Comercial y Logística.")
             responsable = "Comercial y Logística"

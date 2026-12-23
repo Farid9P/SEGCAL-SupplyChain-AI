@@ -61,7 +61,7 @@ def _resumen_items(items, max_items=3):
 # ------------------------------------------------------------------ despacho
 def listar_pedidos(estado: str = "") -> dict:
     """Lista los pedidos y sus OC vinculadas, ordenados por fecha de entrega vigente.
-    Parámetro opcional `estado` para filtrar: 'pendiente', 'parcial', 'completo' o 'vencido'."""
+    Parámetro opcional `estado` para filtrar: 'pendiente', 'parcial', 'completo', 'entregado' o 'vencido'."""
     hoy = config.hoy()
     with conexion() as conn:
         pedidos = datos.cargar_pedidos(conn, hoy)
@@ -74,6 +74,8 @@ def listar_pedidos(estado: str = "") -> dict:
               n(p["saldo_total"]), p["despacho"]] for p in pedidos]
     tabla = _tabla("Pedidos", ["Pedido", "OC vinculada", "Cliente", "Entrega vigente", "Estado", "Alerta", "Saldo (und)", "Despacho"], filas)
     tabla["acciones"] = [_acciones_pedido(p) for p in pedidos]
+    # Referencia con la que «Ver detalle» consulta cada pedido (igual que el atajo «Consultar pedido»).
+    tabla["detalle"] = [datos.folio_pedido(p) or datos.oc_vinculada(p) for p in pedidos]
     return _r(f"Pedidos ({len(filas)})", nota=f"Datos al {reglas.f(hoy)}.", tablas=[tabla])
 
 
@@ -139,12 +141,17 @@ def consultar_pedido(numero_oc: str) -> dict:
             return _r("Pedido no encontrado", nota=f"No se encontró un pedido con la referencia «{numero_oc}».")
         p = next(x for x in datos.cargar_pedidos(conn, hoy) if x["id_orden"] == id_orden)
         repro = conn.execute("SELECT * FROM reprogramaciones WHERE id_orden=%s ORDER BY id", (id_orden,)).fetchall()
+        conf = conn.execute("SELECT usuario FROM bitacora WHERE accion='entrega_confirmada' "
+                            "AND starts_with(detalle, %s) ORDER BY id DESC LIMIT 1", (id_orden + " ·",)).fetchone()
     resumen = {
         "Pedido comercial": datos.folio_pedido(p) or "Sin folio comercial",
         "OC del cliente": datos.oc_vinculada(p), "Cliente": p["cliente_nombre"], "Fecha de la OC": p["fecha_orden"],
         "Entrega original": p["fecha_entrega_original"], "Entrega vigente": p["fecha_vigente"],
         "Estado": p["estado"], "Despacho": p["despacho"], "Alerta": p["nivel"] or "Sin alerta", "Saldo pendiente (und)": n(p["saldo_total"]),
     }
+    if p.get("entrega_real"):
+        resumen["Entrega real al cliente"] = p["entrega_real"]
+        resumen["Recepción confirmada por"] = conf["usuario"] if conf else "—"
     vinculo = p.get("trazabilidad_comercial")
     entrega = p.get("datos_entrega") or {}
     resumen.update({"Recibe": entrega.get("receptor") or "Por confirmar",
@@ -170,7 +177,7 @@ def consultar_pedido(numero_oc: str) -> dict:
 
 
 def ver_alertas() -> dict:
-    """Alertas activas (entrega y bajo stock) agrupadas por nivel."""
+    """Alertas activas (entrega, bajo stock y abastecimiento por demanda) agrupadas por nivel."""
     with conexion() as conn:
         filas = conn.execute(
             """SELECT * FROM (SELECT DISTINCT ON (tipo, referencia) * FROM alertas
@@ -186,6 +193,9 @@ def ver_alertas() -> dict:
         tablas.append(_tabla("Alertas de entrega", ["Nivel", "Detalle", "Desde"], entrega))
     if stock:
         tablas.append(_tabla("Alertas de bajo stock", ["Nivel", "Detalle", "Desde"], stock))
+    abast = [[r["nivel"], r["mensaje"], r["creada_en"]] for r in filas if r["tipo"] == "abastecimiento"]
+    if abast:
+        tablas.append(_tabla("Alertas de abastecimiento (demanda mayor que lo disponible)", ["Nivel", "Detalle", "Desde"], abast))
     return _r(f"Alertas activas ({len(filas)})", tablas=tablas or None,
               nota=None if filas else "No hay alertas activas. Si es la primera vez, usa «Revisar ahora».")
 
@@ -194,7 +204,7 @@ def agenda_del_dia() -> dict:
     """Despachos que salen hoy, mañana y los atrasados sin despachar, por cliente y fecha (fecha vigente)."""
     hoy = config.hoy()
     with conexion() as conn:
-        abiertos = [p for p in datos.cargar_pedidos(conn, hoy) if p["estado"] != reglas.ESTADO_COMPLETO]
+        abiertos = [p for p in datos.cargar_pedidos(conn, hoy) if p["estado"] not in reglas.ESTADOS_CERRADOS]
 
     def bloque(titulo, lista):
         filas = []
@@ -230,13 +240,13 @@ def _fila_stock(r, comp):
     k = (r["id_producto"], r["descripcion"])
     disp = float(r["stock_actual"]) - comp.get(k, 0.0)
     return [r["id_producto"], r["descripcion"], n(r["stock_actual"]), n(r["stock_minimo"]), r["estado"],
-            n(comp.get(k, 0.0)), n(disp),
+            n(comp.get(k, 0.0)), n(max(0, disp)),
             f"{pri['nombre']} ({pri['plazo_dias']} d)" if pri else "—",
             f"{alt['nombre']} ({alt['plazo_dias']} d)" if alt else ("SIN ALTERNO" if pri else "—"),
-            n(r["en_transito"])]
+            n(r["en_transito"]), n(max(0, -disp))]
 
 
-_COLS_STOCK = ["ID", "Descripción", "Stock", "Mínimo", "Estado", "Comprometido", "Disponible", "Proveedor", "Alterno", "En tránsito"]
+_COLS_STOCK = ["ID", "Descripción", "Stock", "Mínimo", "Estado", "Comprometido", "Disponible", "Proveedor", "Alterno", "En tránsito", "Faltante"]
 
 
 def consultar_producto(producto: str) -> dict:
@@ -267,6 +277,30 @@ def stock_bajo() -> dict:
     return _r(f"Stock bajo ({len(bajos)}: {len(bajos) - sin} a reponer, {sin} sin stock)",
               nota=_aviso_inventario(inv),
               tablas=[_tabla("Productos bajo el mínimo (exclusivos primero)", _COLS_STOCK, [_fila_stock(r, comp) for r in bajos])])
+
+
+def inventario_stock() -> dict:
+    """Inventario completo del catálogo con su estado (SIN STOCK, BAJO STOCK, STOCK) considerando la demanda.
+    La tabla se puede ordenar por cualquier columna, en especial por Estado."""
+    hoy = config.hoy()
+    with conexion() as conn:
+        inv = datos.cargar_inventario(conn)
+        pedidos = datos.cargar_pedidos(conn, hoy)
+    comp = datos.comprometido(pedidos, inv)
+    filas = []
+    for r in inv:
+        fila = _fila_stock(r, comp)
+        fila[4] = reglas.estado_vista_stock(r["stock_actual"], r["stock_minimo"], comp.get((r["id_producto"], r["descripcion"]), 0.0))
+        filas.append(fila)
+    # Demanda de artículos que no tienen fila de inventario: oferta 0 y falta todo el saldo.
+    for (idp, desc), dem in sorted(datos.demanda_sin_inventario(pedidos, inv).items()):
+        filas.append([idp, f"{desc} (sin registro en inventario)", n(0), "—", "SIN STOCK", n(dem), n(0), "—", "—", n(0), n(dem)])
+    filas.sort(key=lambda f: (reglas.ORDEN_ESTADO_VISTA.get(f[4], 9), str(f[0])))
+    cuenta = {e: sum(1 for f in filas if f[4] == e) for e in reglas.ORDEN_ESTADO_VISTA}
+    t = _tabla("Inventario del catálogo (clic en un encabezado para ordenar)", _COLS_STOCK, filas)
+    t.update(ordenable=True, col_estado=4, orden_estados=list(reglas.ORDEN_ESTADO_VISTA))
+    return _r(f"Stock ({len(filas)} productos: {cuenta['SIN STOCK']} sin stock, {cuenta['BAJO STOCK']} bajo stock, {cuenta['STOCK']} con stock)",
+              nota=_aviso_inventario(inv) if inv else "No hay productos en el inventario de Logística todavía.", tablas=[t])
 
 
 def _aviso_inventario(inv):
@@ -341,6 +375,73 @@ def riesgo_de_pedido(numero_oc: str) -> dict:
                                                       "Fecha límite de compra", "Llegada más temprana", "Proveedor", "Alterno"], filas)]
               if filas else None,
               nota=None if filas else "No hay saldo pendiente: nada que evaluar.")
+
+
+def plan_abastecimiento(numero_oc: str) -> dict:
+    """Propone abastecimiento de una OC; es una consulta de solo lectura."""
+    hoy = config.hoy()
+    with conexion() as conn:
+        id_orden = datos.resolver_orden(conn, numero_oc)
+        if not id_orden:
+            return _r("Pedido no encontrado", nota=f"No existe una OC «{numero_oc}».")
+        pedidos = datos.cargar_pedidos(conn, hoy)
+        inv = datos.cargar_inventario(conn)
+        compras = conn.execute("SELECT * FROM compras_proveedor WHERE fecha_recepcion IS NULL").fetchall()
+    p = next(x for x in pedidos if x["id_orden"] == id_orden)
+    disponibilidad = datos.disponibilidad_pedido(p, pedidos, inv)
+    filas, llegadas = [], []
+    sin_datos = 0
+    sin_llegada = 0
+    for s in p["saldo"]:
+        if s["saldo"] <= 0:
+            continue
+        item, _ = reglas.emparejar(s["id_producto"], s["descripcion"], inv)
+        if item is None:
+            sin_datos += 1
+            filas.append([s["id_producto"], s["descripcion"], n(s["saldo"]), "Sin datos de inventario", "—", "—", "—", 0, "—", "—"])
+            continue
+        clave = (item["id_producto"], item["descripcion"])
+        disponible = disponibilidad.get((str(s["id_producto"]).strip(), reglas.normalizar(s["descripcion"])), 0) or 0
+        en_transito = sum(float(c["cantidad"]) for c in compras if (c["id_producto"], c["descripcion"]) == clave)
+        faltante = max(float(s["saldo"]) - disponible, 0)
+        provs = sorted(item["proveedores"], key=lambda x: x["plazo_dias"])
+        prov = provs[0] if provs else None
+        transito_cubre = en_transito >= faltante and faltante > 0
+        promesas = [c["fecha_prometida"] for c in compras if (c["id_producto"], c["descripcion"]) == clave]
+        cantidad = reglas.cantidad_a_comprar(s["saldo"], disponible, en_transito)
+        if faltante <= 0:
+            llegada = hoy
+        elif transito_cubre and promesas:
+            acumulado = 0.0
+            llegada = None
+            for compra in sorted((c for c in compras if (c["id_producto"], c["descripcion"]) == clave),
+                                 key=lambda c: c["fecha_prometida"]):
+                acumulado += float(compra["cantidad"])
+                if acumulado >= faltante:
+                    llegada = compra["fecha_prometida"]
+                    break
+        elif prov:
+            llegada_proveedor = reglas.fecha_llegada_propuesta(hoy, prov["plazo_dias"])
+            llegada = max([llegada_proveedor, *promesas]) if promesas else llegada_proveedor
+        else:
+            llegada = None
+        filas.append([s["id_producto"], s["descripcion"], n(s["saldo"]), n(disponible), n(en_transito), n(faltante),
+                      prov["nombre"] if prov else "Sin proveedor", n(cantidad), reglas.f(llegada) if llegada else "Sin proveedor",
+                      "Sí" if llegada and p["fecha_vigente"] and llegada <= p["fecha_vigente"] else "No"])
+        if llegada:
+            llegadas.append(llegada)
+        else:
+            sin_llegada += 1
+    cols = ["ID", "Descripción", "Saldo", "Disponible", "En tránsito", "No cubierto por stock", "Proveedor sugerido", "Por comprar", "Llegada propuesta", "Llega a fecha vigente"]
+    fecha_completa = reglas.fecha_completa_abastecimiento(llegadas, sin_datos, sin_llegada)
+    resumen = {"Entrega vigente": p["fecha_vigente"], "Fecha más temprana de pedido completo": fecha_completa}
+    nota = (f"Fecha más temprana de pedido completo: {reglas.f(fecha_completa)}." if fecha_completa
+            else "Fecha más temprana de pedido completo: sin estimación.")
+    if sin_datos:
+        nota += f" {sin_datos} artículo(s) sin datos, no incluidos en la estimación."
+    return _r(f"Plan de abastecimiento {id_orden}", resumen=resumen,
+              tablas=[_tabla("Artículos con saldo", cols, filas)] if filas else None,
+              nota=nota if filas else "No hay saldo pendiente: nada que abastecer.")
 
 
 def reposicion_por_proveedor() -> dict:
@@ -466,7 +567,7 @@ def consulta_disponibilidad(articulo: str, cantidad: int, fecha_deseada: str = "
     r = hallados[0]
     comp = datos.comprometido(pedidos, inv)
     disp = float(r["stock_actual"]) - comp.get((r["id_producto"], r["descripcion"]), 0.0)
-    resumen = {"Artículo": f"{r['id_producto']} {r['descripcion']}", "Disponible": n(disp), "Pedido": n(cantidad)}
+    resumen = {"Artículo": f"{r['id_producto']} {r['descripcion']}", "Disponible": n(max(0, disp)), "Faltante": n(max(0, -disp)), "Pedido": n(cantidad)}
     if disp >= float(cantidad):
         resumen["Resultado"] = "Alcanza"
     else:
@@ -487,7 +588,7 @@ def lista_contingencia() -> dict:
     """Genera la lista de contingencia (Excel) para despachar sin sistema: pedidos pendientes, saldo, guías emitidas y agenda."""
     hoy = config.hoy()
     with conexion() as conn:
-        pedidos = [p for p in datos.cargar_pedidos(conn, hoy) if p["estado"] != reglas.ESTADO_COMPLETO]
+        pedidos = [p for p in datos.cargar_pedidos(conn, hoy) if p["estado"] not in reglas.ESTADOS_CERRADOS]
     return _r("Lista de contingencia lista", resumen={"Pedidos pendientes": len(pedidos), "Datos hasta": config.ahora()},
               nota="Guárdala en otro lugar (celular, correo o WhatsApp): si cae la laptop, el agente también se cae.",
               descarga="/api/contingencia/descargar")
@@ -495,16 +596,15 @@ def lista_contingencia() -> dict:
 
 # Lista que se entrega a OpenAI (solo lectura)
 HERRAMIENTAS = [
-    listar_pedidos, listar_guias, cola_despacho, consultar_pedido, ver_alertas, agenda_del_dia, consultar_producto,
-    stock_bajo, riesgo_de_pedido, reposicion_por_proveedor, compras_en_transito, desempeno_proveedores,
+    listar_pedidos, listar_guias, consultar_pedido, ver_alertas, agenda_del_dia, consultar_producto,
+    stock_bajo, inventario_stock, riesgo_de_pedido, plan_abastecimiento, reposicion_por_proveedor, compras_en_transito, desempeno_proveedores,
     calidad_de_datos, indicadores_servicio, consulta_disponibilidad, lista_contingencia,
 ]
 
 # Tags (botones) -> función
 TAGS = {
-    "generar_guias": cola_despacho, "riesgo": riesgo_de_pedido,
     "pedidos": listar_pedidos, "guias": listar_guias, "alertas": ver_alertas, "agenda": agenda_del_dia,
-    "stock_bajo": stock_bajo, "reposicion": reposicion_por_proveedor, "transito": compras_en_transito,
-    "contingencia": lista_contingencia, "pedido": consultar_pedido, "producto": consultar_producto,
+    "stock_bajo": stock_bajo, "stock": inventario_stock, "reposicion": reposicion_por_proveedor, "transito": compras_en_transito,
+    "contingencia": lista_contingencia, "pedido": consultar_pedido, "plan_abastecimiento": plan_abastecimiento, "producto": consultar_producto,
     "indicadores": indicadores_servicio, "proveedores": desempeno_proveedores, "calidad": calidad_de_datos,
 }

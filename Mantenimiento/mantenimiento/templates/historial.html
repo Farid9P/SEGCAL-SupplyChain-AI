@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block titulo %}Historial{% endblock %}
+{% block contenido %}
+<header class="cabecera"><div><h1>Historial de disponibilidad</h1><p>{% if codigo %}Cambios registrados para {{ codigo }}.{% else %}Estados, motivos y responsables de los cambios operativos.{% endif %}</p></div>
+  <a class="boton secundaria" href="{{ url_for('exportar', informe='historial', activo=codigo) }}">Historial CSV</a></header>
+<section class="panel">
+  <form class="filtros" method="get"><label>Código de activo <input name="activo" value="{{ codigo }}" placeholder="TR-01"></label>
+  <button type="submit" class="boton secundaria">Consultar</button>{% if codigo %}<a href="{{ url_for('historial') }}">Ver todos</a>{% endif %}</form>
+  {% if filas %}<div class="tabla"><table><thead><tr><th>Fecha</th><th>Activo</th><th>Evento</th><th>Disponibilidad</th><th>Responsable</th><th>Motivo</th></tr></thead>
+  <tbody>{% for h in filas %}<tr><td>{{ h.fecha | fecha }}</td><td><a href="{{ url_for('detalle', codigo=h.activo_codigo) }}">{{ h.activo_codigo }}</a></td>
+    <td><a href="{{ url_for('detalle', codigo=h.referencia) }}">{{ h.referencia }}</a><small>{{ h.evento }}</small></td>
+    <td>{% if h.anterior and h.anterior != h.nuevo %}{{ estado(h.anterior) }} → {% endif %}{{ estado(h.nuevo) }}
+      {% if h.habilitadas is not none %}<small>{{ h.anteriores if h.anteriores is not none else '—' }} → {{ h.habilitadas }} posiciones</small>{% endif %}</td>
+    <td>{{ h.responsable }}</td><td>{{ h.motivo }}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="vacio">Todavía no se han registrado cambios para esta consulta.</p>{% endif %}
+</section>
+{% endblock %}

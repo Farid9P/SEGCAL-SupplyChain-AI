@@ -19,3 +19,24 @@ dd { margin: 2px 0; font-weight: 650; }
 button { background: #18533f; border: 0; border-radius: 5px; padding: 10px 14px; color: #fff; font: inherit; cursor: pointer; }
 .enlaces { display: grid; gap: 8px; margin-top: 14px; }
 a { color: #154d3d; }
+
+header .seguir {color:#ffdc63;font-weight:700}
+.selector,.historial div {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.selector {margin:0 0 20px;font-weight:650}
+.selector select {font:inherit;color:#173e34;padding:10px;border:1px solid #92aea0;border-radius:7px;max-width:100%;background:white}
+.selector button {background:#ffcf38;color:#173e34;padding:11px 22px}
+.recorrido {display:grid;grid-template-columns: minmax(240px,1fr) 2fr;gap:18px;align-items:start}
+.balance dl {grid-template-columns:1fr;margin-bottom:22px}
+.balance {border-top:5px solid #ffcf38}
+.encima,.nota,.historial time {color:#46695d;font-size:.9rem}
+.encima {margin:0 0 5px}
+.historial {list-style:none;margin:20px 0 0 7px;padding:0;border-left:2px solid #d5e3db}
+.historial li {padding:0 0 22px 22px;position:relative;overflow-wrap:anywhere}
+.historial li::before {content:"";position:absolute;left:-7px;top:5px;border-radius:50%;background:#197054;width:12px;height:12px;box-shadow:0 0 0 3px white}
+.historial div {margin-bottom:4px;gap:7px}
+.historial time {margin-left:auto}
+.historial span {border-radius:5px;padding:2px 7px;font-size:.8rem;background:#e1eeff;color:#174888}
+.historial .alerta span {background:#ffe7df;color:#972716}
+.historial .alerta::before {background:#c44126}
+.historial .decision::before {background:#2366a3}
+@media(max-width:750px){.recorrido{grid-template-columns:1fr}.historial time{width:100%}}

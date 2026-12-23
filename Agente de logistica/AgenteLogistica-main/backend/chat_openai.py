@@ -96,7 +96,7 @@ def consulta_directa(mensaje, *, solo_referencias=False):
     if solo_referencias:
         return None
     etiquetas = {"PEDIDOS": "pedidos", "GUIAS": "guias", "ALERTAS": "alertas",
-                 "AGENDA": "agenda", "AGENDA DE HOY": "agenda", "STOCK BAJO": "stock_bajo",
+                 "AGENDA": "agenda", "AGENDA DE HOY": "agenda", "STOCK BAJO": "stock_bajo", "STOCK": "stock", "INVENTARIO": "stock",
                  "REPOSICION": "reposicion", "COMPRAS EN TRANSITO": "transito",
                  "DESPACHOS": "generar_guias", "PREPARAR GUIAS": "generar_guias"}
     tag = etiquetas.get(frase.strip("¿? ."))

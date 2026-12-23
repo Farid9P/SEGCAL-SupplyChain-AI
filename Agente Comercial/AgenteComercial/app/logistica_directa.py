@@ -184,11 +184,26 @@ class ClienteLogistica:
     def enviar_reposicion(self, payload):
         raise NotImplementedError("La API actual de Logística no recibe solicitudes de reposición desde Comercial.")
 
+    def pendientes_ventas(self):
+        eventos = self._request("GET", "/eventos/salida?destino=ventas&solo_pendientes=true")
+        if not isinstance(eventos, list):
+            raise ValueError("Respuesta de eventos inválida")
+        por_orden = {}
+        for evento in eventos:
+            if isinstance(evento, dict) and isinstance(evento.get("contenido"), dict):
+                orden = evento["contenido"].get("id_orden")
+                if isinstance(orden, str):
+                    por_orden.setdefault(orden, []).append(evento)
+        return por_orden
+
     def estado_pedido(self, id_orden):
         if not re.fullmatch(r"\d{4}-\d{6}", str(id_orden or "")):
             return None
-        eventos = self._request("GET", "/eventos/salida?" + urlencode(
-            {"destino": "ventas", "solo_pendientes": "true", "id_orden": id_orden}))
+        from flask import g, has_request_context
+        lote = getattr(g, "pendientes_logistica", None) if has_request_context() else None
+        eventos = lote.get(id_orden, []) if lote is not None else self._request(
+            "GET", "/eventos/salida?" + urlencode(
+                {"destino": "ventas", "solo_pendientes": "true", "id_orden": id_orden}))
         if not isinstance(eventos, list):
             return None
         encontrados = [e for e in eventos if isinstance(e, dict)
@@ -216,8 +231,11 @@ class ClienteLogistica:
         """Lee eventos pendientes de reprogramación o entrega real, si la API los publica."""
         if not re.fullmatch(r"\d{4}-\d{6}", str(id_orden or "")):
             return []
-        eventos = self._request("GET", "/eventos/salida?" + urlencode(
-            {"destino": "ventas", "solo_pendientes": "true", "id_orden": id_orden}))
+        from flask import g, has_request_context
+        lote = getattr(g, "pendientes_logistica", None) if has_request_context() else None
+        eventos = lote.get(id_orden, []) if lote is not None else self._request(
+            "GET", "/eventos/salida?" + urlencode(
+                {"destino": "ventas", "solo_pendientes": "true", "id_orden": id_orden}))
         if not isinstance(eventos, list):
             return []
         permitidos = {"pedido_reprogramado", "pedido_entregado"}

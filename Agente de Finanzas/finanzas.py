@@ -133,6 +133,8 @@ def obtener_documentos(db, fuentes, orden):
         pedido, guia, lineas = (expediente[campo] for campo in ("pedido", "guia", "lineas"))
         if verificacion["estado"] == VERIFICADO and (not pedido or not guia or not lineas or verificacion["motivos"]):
             raise ValueError
+        if verificacion["estado"] == VERIFICADO and set(guias) != set(expediente.get("guias", guias)):
+            raise ValueError("Sincroniza todas las guías antes de registrar la conformidad.")
         if not isinstance(lineas, list):
             raise ValueError
         importe = centavos(pedido["total"]) if pedido else None
@@ -218,7 +220,7 @@ def evidencia(doc, conformidad, resultado):
 
 
 def detalle_factura(pedido):
-    return {"cliente": pedido.get("cliente"), "ruc": pedido.get("cliente_ruc"),
+    return {"cliente_id": pedido.get("cliente_id"), "cliente": pedido.get("cliente"), "ruc": pedido.get("cliente_ruc"),
             "medio_pago": pedido["medio_pago"], "items": pedido["items"], "entrega": pedido.get("entrega")}
 
 
@@ -228,8 +230,26 @@ def anotar(db, orden, actor, accion, resultado):
                 accion, resultado["estado"], json.dumps(resultado, ensure_ascii=False)))
 
 
-def validar_factura(formulario, doc):
-    folio = formulario.get("folio", "").strip().upper()
+SERIE_FACTURA_PRUEBA = "FP01"   # «P» de prueba: no se confunde con las series oficiales de SmartClic
+
+
+def siguiente_folio(db, ocupado=None):
+    """Folio correlativo de la factura de prueba (FP01-000001, FP01-000002…). Lo asigna el sistema, no el operador.
+
+    `ocupado(folio)` permite descartar folios ya usados en otra fuente (p. ej. cuentas por cobrar importadas)."""
+    prefijo = SERIE_FACTURA_PRUEBA + "-"
+    usados = [int(fila["folio"][len(prefijo):]) for fila in db.execute(
+        "SELECT folio FROM facturas WHERE folio LIKE ?", (prefijo + "%",)) if fila["folio"][len(prefijo):].isdigit()]
+    numero = max(usados, default=0) + 1
+    while True:
+        folio = f"{prefijo}{numero:06d}"
+        if not db.execute("SELECT 1 FROM facturas WHERE folio=?", (folio,)).fetchone() and not (ocupado and ocupado(folio)):
+            return folio
+        numero += 1
+
+
+def validar_factura(formulario, doc, folio=None):
+    folio = (folio or formulario.get("folio", "")).strip().upper()
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{0,39}", folio):
         raise ValueError("Indica un folio de factura de prueba válido.")
     emision = date.fromisoformat(formulario.get("emision", ""))

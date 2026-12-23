@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block titulo %}{{ doc.codigo }}{% endblock %}
+{% block contenido %}
+<header class="cabecera">
+  <div class="nombre-registro"><span class="codigo">{{ doc.codigo }}</span><h1>{{ doc.nombre if tipo == 'ACTIVO' else titulo }}</h1>
+  {% if tipo == 'ACTIVO' %}<span class="estado {{ disponibilidad.estado|lower }}">{{ estado(disponibilidad.estado) }}</span>
+  {% else %}<p>Activo <a href="{{ url_for('detalle', codigo=doc.activo.codigo) }}">{{ doc.activo.codigo }} · {{ doc.activo.nombre }}</a></p>{% endif %}</div>
+  <a class="boton secundaria" href="{{ url_for('pdf', codigo=doc.codigo) }}">Descargar PDF</a>
+</header>
+{% set dado_de_baja = doc.fecha_baja if tipo == 'ACTIVO' else doc.activo.fecha_baja %}
+<section class="panel"><div class="encabezado-seccion"><h2>{{ titulo if tipo == 'ACTIVO' else 'Datos del registro' }}</h2></div>
+  <dl class="ficha">{% for etiqueta, valor in campos %}<div><dt>{{ etiqueta }}</dt><dd>{{ valor or '—' }}</dd></div>{% endfor %}</dl>
+  {% if not dado_de_baja %}<div class="acciones acciones-ficha">
+    {% if tipo == 'ACTIVO' %}
+      <a class="boton" href="{{ url_for('operacion', accion='editar_activo', activo=doc.codigo) }}">Editar ficha</a>
+      <a class="boton secundaria" href="{{ url_for('operacion', accion='plan', activo=doc.codigo) }}">Crear plan</a>
+      <a class="boton secundaria" href="{{ url_for('operacion', accion='averia', activo=doc.codigo) }}">Reportar avería</a>
+      {% if doc.tipo == 'ESTANTERIA' %}<a class="boton secundaria" href="{{ url_for('operacion', accion='nivel', activo=doc.codigo) }}">Registrar nivel</a>{% endif %}
+      <a class="boton secundaria discreta" href="{{ url_for('operacion', accion='baja', activo=doc.codigo) }}">Dar de baja</a>
+    {% elif tipo == 'PM' %}
+      {% if doc.habilitado %}<a class="boton" href="{{ url_for('operacion', accion='preventivo', plan=doc.codigo) }}">Programar orden preventiva</a>{% endif %}
+      <a class="boton secundaria" href="{{ url_for('operacion', accion='editar_plan', plan=doc.codigo) }}">Editar plan</a>
+      <a class="boton secundaria" href="{{ url_for('operacion', accion='estado_plan', plan=doc.codigo) }}">{{ 'Pausar' if doc.habilitado else 'Habilitar' }} plan</a>
+    {% elif tipo == 'AV' and not doc.resuelta_en %}
+      <a class="boton" href="{{ url_for('operacion', accion='correctivo', averia=doc.codigo) }}">Programar orden correctiva</a>
+    {% elif tipo == 'OM' %}
+      {% if doc.estado == 'PROGRAMADA' %}<a class="boton" href="{{ url_for('operacion', accion='iniciar', orden=doc.codigo) }}">Iniciar trabajo</a>
+      <a class="boton secundaria discreta" href="{{ url_for('operacion', accion='cancelar', orden=doc.codigo) }}">Cancelar orden</a>{% endif %}
+      {% if doc.estado == 'EN_CURSO' %}<a class="boton" href="{{ url_for('operacion', accion='cerrar', orden=doc.codigo) }}">Cerrar y confirmar liberación</a>{% endif %}
+      {% if doc.estado in ('PROGRAMADA','EN_CURSO') %}<a class="boton secundaria" href="{{ url_for('operacion', accion='reprogramar', orden=doc.codigo) }}">Cambiar fechas</a>{% endif %}
+    {% endif %}
+  </div>{% endif %}
+</section>
+{% if tipo == 'ACTIVO' and doc.tipo == 'ESTANTERIA' %}
+<section class="panel"><div class="encabezado-seccion"><h2>Posiciones de la estantería</h2><strong>{{ disponibilidad.habilitadas }} de {{ disponibilidad.capacidad }} habilitadas</strong></div>
+  {% if disponibilidad.niveles %}<div class="rejilla-niveles">{% for n in disponibilidad.niveles %}<article class="nivel">
+    <strong>{{ n.codigo }}</strong><span>{{ n.posiciones }} posiciones</span><span class="estado {{ 'fuera_servicio' if n.bloqueado else 'operativo' }}">{{ 'Bloqueado' if n.bloqueado else 'Habilitado' }}</span>
+    {% if not dado_de_baja %}<a href="{{ url_for('operacion', accion='nivel', activo=doc.codigo, nivel=n.codigo, posiciones=n.posiciones) }}">Ajustar capacidad</a>{% endif %}
+  </article>{% endfor %}</div>{% else %}<p class="vacio">Todavía no se registraron niveles para esta estantería.</p>{% endif %}
+</section>
+{% endif %}
+{% if tipo == 'ACTIVO' %}
+<section class="panel"><div class="encabezado-seccion"><h2>Mantenimiento del activo</h2><a href="{{ url_for('historial', activo=doc.codigo) }}">Consultar historial</a></div>
+  <div class="referencias">{% for titulo_lista, filas in [('Planes preventivos',planes),('Averías',averias),('Órdenes',ordenes)] %}
+    <section><h3>{{ titulo_lista }}</h3>{% if filas %}<ul class="lista">{% for f in filas %}
+      <li><a href="{{ url_for('detalle', codigo=f.codigo) }}">{{ f.codigo }}</a> <span>{{ f.tarea or f.descripcion }}</span></li>
+    {% endfor %}</ul>{% else %}<p class="nota">Sin registros.</p>{% endif %}</section>
+  {% endfor %}</div>
+</section>
+{% endif %}
+<section class="panel adjuntos">
+  <div class="encabezado-seccion"><h2>Documentos adjuntos</h2></div>
+  {% if adjuntos %}<ul class="lista">{% for archivo in adjuntos %}<li><a href="{{ url_for('descargar_adjunto', archivo_id=archivo.id) }}">{{ archivo.nombre }}</a> <small>{{ archivo.fecha | fecha }}</small></li>{% endfor %}</ul>{% else %}<p class="nota">Todavía no hay documentos adjuntos.</p>{% endif %}
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('adjuntar', codigo=doc.codigo) }}" class="filtros">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <label>PDF, JPG o PNG <small>Hasta 5 MB</small><input type="file" name="archivo" accept=".pdf,.jpg,.jpeg,.png" required></label>
+    <button class="boton secundaria" type="submit">Adjuntar evidencia</button>
+  </form>
+</section>
+{% endblock %}

@@ -84,8 +84,7 @@ def excel_oc(d: dict) -> bytes:
         r += 1
     r += 1
     prov = f"Proveedor: {d.get('proveedor_nombre') or '—'} · RUC {d.get('proveedor_ruc') or '—'}."
-    sin_igv = d.get("precios_sin_igv")
-    prov += " IGV por verificar." if sin_igv is None else (" Precios SIN IGV." if sin_igv else " Precios CON IGV.")
+    prov += " Precios " + ("SIN IGV." if d.get("precios_sin_igv", True) else "CON IGV.")
     ti = d.get("totales_impresos") or {}
     notas = [prov]
     if any(ti.values()):
@@ -106,22 +105,37 @@ def excel_guia(d: dict) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "Guía de Remisión"
+    leyenda = "GUÍA INTERNA - NO REEMPLAZA LA GUÍA DE REMISIÓN OFICIAL DE SMARTCLIC"
+    if d.get("origen") == "manual":
+        ws.merge_cells("A1:I1")
+        ws["A1"] = leyenda
+        ws["A1"].font = Font(name="Arial", size=12, bold=True, color="FFFFFF")
+        ws["A1"].fill = PatternFill("solid", fgColor="A6362B")
+        ws["A1"].alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        ws.row_dimensions[1].height = 32
     cols = ["ID GUIA", "ID ORDEN", "CLIENTE RUC", "NOMBRE CLIENTE", "ID PRODUCTO", "CANTIDAD", "UNIDAD",
             "DESCRIPCIÓN PRODUCTO", "FECHA ENTREGA"]
-    _encabezado(ws, 1, cols)
+    fila_enc = 3 if d.get("origen") == "manual" else 1
+    _encabezado(ws, fila_enc, cols)
+    meta = [("FECHA DE TRASLADO", d.get("fecha_traslado")), ("PLACA", d.get("placa")), ("CONDUCTOR", d.get("conductor"))]
+    if d.get("origen") == "manual":
+        for i, (etiqueta, valor) in enumerate(meta, 1):
+            ws.cell(row=2, column=i * 3 - 2, value=etiqueta).font = FUENTE_B
+            ws.cell(row=2, column=i * 3 - 1, value=str(valor or "—")).font = FUENTE
     cab = set(d.get("dudosos", []))
-    for i, it in enumerate(d["items"], 2):
+    fila_inicio = fila_enc + 1
+    for i, it in enumerate(d["items"], fila_inicio):
         dud = set(it.get("dudosos", []))
         _celda(ws, i, 1, d["id_guia"], "id_guia" in cab, texto=True)
         _celda(ws, i, 2, d.get("id_orden"), "id_orden" in cab, texto=True)
         _celda(ws, i, 3, d.get("cliente_ruc"), "cliente_ruc" in cab, texto=True)
         _celda(ws, i, 4, d.get("cliente_nombre"), "cliente_nombre" in cab)
         _celda(ws, i, 5, it["id_producto"], "id_producto" in dud, texto=True)
-        _celda(ws, i, 6, float(it["cantidad"]), "cantidad" in dud, formato="0.########")
+        _celda(ws, i, 6, int(round(float(it["cantidad"]))), "cantidad" in dud, formato="0")
         _celda(ws, i, 7, it.get("unidad"), "unidad" in dud)
         _celda(ws, i, 8, it["descripcion"], "descripcion" in dud, ajustar=True)
         _celda(ws, i, 9, reglas.a_fecha(d.get("fecha_traslado")), "fecha_traslado" in cab, formato="DD/MM/YYYY")
-    ult = len(d["items"]) + 1
+    ult = len(d["items"]) + fila_enc
     r = ult + 2
     notas = [
         f"Remitente: {d.get('remitente_nombre') or '—'} · RUC {d.get('remitente_ruc') or '—'}.",
@@ -129,16 +143,11 @@ def excel_guia(d: dict) -> bytes:
         "FECHA ENTREGA = fecha de inicio de traslado.",
         "Celdas en amarillo: datos dudosos, no legibles o sin número de OC único; verificar contra la guía original.",
     ]
-    if "despachada" in d:
-        notas.append("Estado: " + ("Salida confirmada" if d["despachada"] else "Pendiente de salida"))
-    if d.get("pedido_comercial"):
-        notas.extend((f"Pedido comercial: {d['pedido_comercial']}", f"OC vinculada: {d['oc_ref']}"))
-    notas.extend(f"{etiqueta}: {valor}" for etiqueta, valor in d.get("datos_traslado", ()))
     for n in notas:
         ws.cell(row=r, column=1, value=n).font = NOTA
         r += 1
-    ws.freeze_panes = "A2"
-    ws.auto_filter.ref = f"A1:I{ult}"
+    ws.freeze_panes = f"A{fila_enc + 1}"
+    ws.auto_filter.ref = f"A{fila_enc}:I{ult}"
     _ajustar(ws, [17, 15, 14, 32, 14, 10, 10, 65, 14])
     return _bytes(wb)
 
@@ -156,7 +165,7 @@ def excel_contingencia(pedidos: list, ahora) -> bytes:
             "HORA DE SALIDA", "N° GUÍA MANUAL", "OBSERVACIONES"]
     _encabezado(ws, 4, cols)
     fila = 5
-    for p in sorted(pedidos, key=lambda x: (x["fecha_vigente"] is None, x["fecha_vigente"], x["id_orden"])):
+    for p in sorted(pedidos, key=lambda x: (x["fecha_vigente"], x["id_orden"])):
         guias = ", ".join(g["id_guia"] for g in p["guias"]) or "—"
         for s in p["saldo"]:
             vals = [p["fecha_vigente"], p["id_orden"], p["cliente_nombre"], f"{s['id_producto']} {s['descripcion']}",

@@ -1,6 +1,19 @@
 :8080 {
-    @internos path /comercial/api/finanzas/* /logistica/eventos /logistica/eventos/* /logistica/api/simulador_ventas /logistica/api/guias/*
+    @internos path /logistica/api/interna/* /finanzas/api/interna/* /comercial/api/finanzas/* /logistica/eventos /logistica/eventos/* /logistica/api/simulador_ventas /logistica/api/guias/*
+    @flota_interna path /mantenimiento/api /mantenimiento/api/*
+    @flota_externa {
+        path /mantenimiento /mantenimiento/*
+        not host localhost 127.0.0.1
+    }
     route {
+        respond @flota_interna 404
+        respond @flota_externa 404
+        redir /mantenimiento /mantenimiento/ 308
+        handle /mantenimiento/* {
+            reverse_proxy mantenimiento:5002 {
+                header_up Host localhost
+            }
+        }
         respond @internos 404
 
         redir /comercial /comercial/ 308

@@ -67,3 +67,36 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 });
+
+(() => {
+  const campana = document.querySelector(".campana[data-contador]");
+  if (!campana) return;
+  let consultando = false;
+  setInterval(async () => {
+    if (document.hidden || consultando) return;
+    consultando = true;
+    try {
+      const respuesta = await fetch(campana.dataset.contador, {cache:"no-store"});
+      if (!respuesta.ok || respuesta.redirected) return;
+      const {total} = await respuesta.json();
+      if (!Number.isInteger(total)) return;
+      const cifra = campana.querySelector(".contador") || document.createElement("span");
+      cifra.className = "contador";
+      cifra.textContent = String(total);
+      if (total) campana.append(cifra);
+      else cifra.remove();
+      campana.setAttribute("aria-label", campana.title + ", " + total + " sin leer");
+    } catch { /* La comprobación siguiente reintenta automáticamente. */ }
+    finally { consultando = false; }
+  }, 20000);
+})();
+
+// Selector de perfiles de demostración: al elegir un perfil se envía el formulario
+// (sin esperar el clic en "Entrar"/"Cambiar"). Va aquí y no en línea porque la CSP bloquea scripts en línea.
+document.addEventListener("change", (event) => {
+  const select = event.target;
+  if (!(select instanceof HTMLSelectElement) || select.name !== "perfil") return;
+  const form = select.form;
+  if (!form || !form.classList.contains("selector-perfiles") || !select.value) return;
+  if (typeof form.requestSubmit === "function") form.requestSubmit(); else form.submit();
+});

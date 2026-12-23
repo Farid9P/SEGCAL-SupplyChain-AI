@@ -40,7 +40,7 @@
   <tbody>
   {% for l in c.lineas %}
     <tr><td><code>{{ l.sku }}</code></td><td>{{ l.descripcion }}</td><td>{{ l.talla }}</td><td class="der">{{ l.cantidad }}</td>
-        <td class="der">{{ l.precio_unitario | soles }}</td><td class="der">{{ l.subtotal | soles }}</td></tr>
+        <td class="der">{{ l.precio_unitario | soles }}{% if c.descuento_pct %}<br><small>Neto con {{ c.descuento_pct }} % de descuento · {{ l.precio_unitario | neto(c.descuento_pct) | soles }}</small>{% endif %}</td><td class="der">{{ l.subtotal | soles }}</td></tr>
   {% endfor %}
   </tbody>
 </table>

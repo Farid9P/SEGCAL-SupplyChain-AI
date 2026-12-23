@@ -74,3 +74,22 @@ class OrquestadorTests(TestCase):
         resultado = self.web.get(self.ruta, headers=self.headers).get_json()
         self.assertEqual(resultado["verificacion"]["estado"], "PENDIENTE_DE_REVISION")
         self.assertTrue(any("unidades de medida distintas" in motivo for motivo in resultado["verificacion"]["motivos"]))
+
+    def test_parciales_suman_sin_duplicar_y_validan_cada_cliente(self):
+        original = self.agentes.guia.return_value
+        detalle = original["items"][0]
+        evento = self.agentes.eventos.return_value[0]
+        parcial = dict(evento, id_evento="primera", contenido=dict(evento["contenido"], id_guia="A", completo=False))
+        self.agentes.eventos.return_value = [parcial, parcial, evento]
+        guias = {"A": dict(original, id_guia="A", fecha_traslado="2026-12-10", items=[dict(detalle,cantidad=4)]),
+                 GUIA: dict(original, fecha_traslado="2026-12-11", items=[dict(detalle,cantidad=6)])}
+        self.agentes.guia.side_effect = guias.__getitem__
+        def resultado():
+            return self.web.get(self.ruta, headers=self.headers).get_json()
+        self.assertEqual(resultado()["verificacion"]["estado"], "VERIFICADO")
+        self.assertEqual(resultado()["guia"]["fecha_traslado"], "2026-12-11")
+        guias[GUIA]["cliente_ruc"] = "20000000999"
+        self.assertNotEqual(resultado()["verificacion"]["estado"], "VERIFICADO")
+        guias[GUIA]["cliente_ruc"] = original["cliente_ruc"]
+        guias["A"]["items"][0]["cantidad"] = 3
+        self.assertNotEqual(resultado()["verificacion"]["estado"], "VERIFICADO")

@@ -5,9 +5,8 @@ Asistente de chat para la persona de Logística. **SmartClic sigue siendo el sis
 calcula reglas y avisa; todo lo que guarda lo confirma una persona.
 
 ## Qué incluye esta versión (etapas 1 a 6 del plan, sin la 7)
-- Chat con OpenAI y **herramientas de solo lectura**; **tags** (botones) que llaman directo al backend.
+- Chat con Gemini y **herramientas de solo lectura**; **tags** (botones) que llaman directo al backend.
 - **PDF → tabla revisada → guardar → Excel** para OC y guías, con **revisión de datos de la guía** (F4).
-- Lector compartido opcional para imágenes y Excel/CSV de OC, con revisión previa y consulta de disponibilidad. PDF e imágenes se leen con OpenAI. Consulta la [configuración de documentos](../../Integracion%20SIE/README.md).
 - Despacho: cola, consulta por pedido, cruce OC vs guía con saldo, agenda, reprogramaciones (fecha original/vigente),
   lista de contingencia (Excel), indicadores de nivel de servicio.
 - Abastecimiento: bajo stock, fecha límite de compra, reposición por proveedor, stock comprometido, artículo sin alterno,
@@ -20,8 +19,8 @@ calcula reglas y avisa; todo lo que guarda lo confirma una persona.
 ## Cómo correrlo
 1. Instala Docker (o usa Codespaces).
 2. Clona el repositorio.
-3. `cp .env.example .env` y pon tu `OPENAI_API_KEY`.
-4. Para generar y cargar datos sintéticos en Logística por separado, ejecuta `docker compose run --rm app python -m db.seed --ejemplo`.
+3. `cp .env.example .env` y pon tu `GEMINI_API_KEY`.
+4. Los datos de prueba ya vienen en `datos_prueba/` (ver `datos_prueba/LEEME.txt`).
 5. `docker compose up --build`
 6. En otra terminal, carga los datos: `docker compose run --rm app python -m db.seed --reset`
    (si falta `Supuestos_Abastecimiento_SEGCAL.xlsx`, el seed genera el mapa y el historial sintéticos)
@@ -30,24 +29,24 @@ calcula reglas y avisa; todo lo que guarda lo confirma una persona.
 Los datos de prueba son de **agosto/2026**: `FECHA_SIMULADA=2026-08-10` en `.env` fija el «hoy» de la demo. Déjalo vacío
 para usar la fecha real.
 
-Sin Docker: instala el lector de Integracion SIE según la guía compartida, ejecuta `pip install -r requirements.txt` y configura una PostgreSQL propia en `DATABASE_URL`, y
+Sin Docker: `pip install -r requirements.txt`, una PostgreSQL propia en `DATABASE_URL`, y
 `uvicorn backend.main:app --reload`.
 
 ## Pruebas
-`python -m pytest -q tests` (reglas de negocio; no requieren base de datos ni OpenAI).
+`python -m pytest -q tests` (reglas de negocio; no requieren base de datos ni Gemini).
 
 ## Estructura
 ```
 frontend/   chat HTML (index.html, app.js, styles.css)
-backend/    FastAPI: main, chat_openai, herramientas, reglas, alertas, whatsapp, programador, documentos, eventos, excel, prompts/
+backend/    FastAPI: main, gemini, herramientas, reglas, alertas, whatsapp, programador, documentos, eventos, excel, prompts/
 db/         schema.sql, seed.py, ejemplo.py
-datos_prueba/  datos locales y ejemplos generados (excluidos por .gitignore)
+datos_prueba/  solo documentos anónimos (excluidos por .gitignore)
 ```
 
 ## Seguridad
-La clave de OpenAI vive solo en `.env` (excluido de Git). No subas OC/guías originales con RUC o cuentas.
-Usa documentos sintéticos o autorizados.
+La clave de Gemini vive solo en `.env` (excluido de Git). No subas OC/guías originales con RUC o cuentas.
+Con el plan gratuito de Gemini, Google puede usar lo enviado: usa solo documentos anónimos.
 
 ## Pendientes del grupo (ver documento de diseño, sección 12)
 Umbrales de alerta (`DIAS_AVISO`), horas de inventario desactualizado, modo y número de WhatsApp, formato final de eventos
-con Ventas, indicador original/vigente, repositorio público o privado, plan de OpenAI, mapa producto→proveedor sintético.
+con Ventas, indicador original/vigente, repositorio público o privado, plan de Gemini, mapa producto→proveedor sintético.

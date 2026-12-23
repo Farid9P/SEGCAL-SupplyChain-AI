@@ -13,9 +13,13 @@
 <a href="{{ ruta }}"{% if not compartir %} target="_blank" rel="noopener"{% endif %}>{{ texto }}</a>
 {%- endmacro %}
 <nav aria-label="Agentes">
+<a class="seguir" href="{{ url_for('seguimiento') }}">Seguimiento de operaciones →</a>
 {{ enlace_agente(comercial ~ '/', 'Comercial') }}
 {{ enlace_agente(logistica ~ '/', 'Logística') }}
 {{ enlace_agente(finanzas ~ '/', 'Finanzas') }}
+{% if not compartir or request.host.split(':')[0] in ['localhost', '127.0.0.1'] %}
+{{ enlace_agente('/mantenimiento/' if compartir else 'http://127.0.0.1:15002/', 'Mantenimiento') }}
+{% endif %}
 </nav>
 </div></header>
 <main class="ancho">
@@ -28,7 +32,7 @@
   <div><dt>Pedido</dt><dd>{{ caso.pedido.codigo if caso.pedido else 'Por registrar' }}</dd></div>
   <div><dt>OC del cliente</dt><dd>{{ caso.orden }}</dd></div>
   <div><dt>Cotización evaluada</dt><dd>{{ caso.cotizacion }}</dd></div>
-  <div><dt>Guía prevista</dt><dd>{{ caso.guia }}</dd></div>
+  <div><dt>{{ 'Guías registradas' if caso.registrada else 'Guía prevista' }}</dt><dd>{{ caso.guia }}</dd></div>
 </dl>
 {% if not caso.entrega_pendiente %}
 <details>
@@ -42,7 +46,7 @@
 </details>
 {% endif %}
 {% if caso.escalamiento %}
-<p class="aviso">Escalamiento ESC-{{ '%04d' | format(caso.escalamiento.id) }} · {{ 'Resuelto' if caso.escalamiento.estado == 'RESUELTO' else 'Abierto' }} · Diferencia de precio frente a v{{ caso.escalamiento.version }}.</p>
+<p class="aviso">{% if caso.escalamiento.estado == 'ABIERTO' %}<a href="{{ url_for('seguimiento', caso='e' ~ caso.escalamiento.id) }}">Ver seguimiento</a> · {% endif %}Escalamiento ESC-{{ '%04d' | format(caso.escalamiento.id) }} · {{ 'Resuelto' if caso.escalamiento.estado == 'RESUELTO' else 'Abierto' }} · Diferencia de precio frente a v{{ caso.escalamiento.version }}.</p>
 <ul>{% for dif in caso.escalamiento.diferencias %}
 <li>{{ dif.sku }} · OC S/ {{ dif.en_oc }} · Cotización S/ {{ dif.cotizado }}</li>
 {% endfor %}</ul>
@@ -70,6 +74,7 @@
 <a href="{{ url_for('muestra', caso=id) }}">Descargar OC de prueba (CSV)</a>
 <a href="{{ url_for('muestra_pdf', caso=id, tipo='oc') }}">Descargar OC de prueba (PDF)</a>
 {% if caso.pedido %}
+<a href="{{ url_for('seguimiento', caso='p' ~ caso.pedido.id) }}">Seguir este pedido →</a>
 {{ enlace_agente(logistica ~ '/?pedido=' ~ caso.pedido.codigo ~ '#pedidos', 'Ver pedido en Logística') }}
 {{ enlace_agente(finanzas ~ '/', 'Continuar en Finanzas') }}
 <a href="{{ url_for('muestra_pdf', caso=id, tipo='constancia') }}">Descargar constancia de aceptación (PDF)</a>

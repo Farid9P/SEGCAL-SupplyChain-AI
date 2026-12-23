@@ -59,6 +59,24 @@
       <small>Hasta 2 MB y 6 páginas. Los PDF escaneados requieren transcripción.</small>
     </form>
   </details>
+  <details class="chat-plegable pdf-plegable">
+    <summary>Cargar cotización en PDF y registrarla</summary>
+    <form method="post" action="{{ url_for('asesor_cotizacion_pdf', cliente_id=cliente.id) }}" enctype="multipart/form-data" class="pdf-contacto">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>PDF digital de la cotización<input type="file" name="documento_pdf" accept="application/pdf,.pdf" required></label>
+      <button type="submit" class="secundario">Registrar cotización</button>
+      <small>Se registra solo si cada línea trae SKU, cantidad y un precio unitario igual al del catálogo. El resultado queda en el chat de este cliente.</small>
+    </form>
+  </details>
+  <details class="chat-plegable pdf-plegable">
+    <summary>Cargar OC en PDF y validarla</summary>
+    <form method="post" action="{{ url_for('asesor_oc_pdf', cliente_id=cliente.id) }}" enctype="multipart/form-data" class="pdf-contacto">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>PDF digital de la OC del cliente<input type="file" name="documento_pdf" accept="application/pdf,.pdf" required></label>
+      <button type="submit" class="secundario">Validar OC</button>
+      <small>Se valida contra la cotización (por su código COT o la única vigente con esos productos). El número de OC lo asigna el sistema y el cliente confirma después los datos de entrega.</small>
+    </form>
+  </details>
   {% if archivos_pdf %}<h3>Documentos adjuntos</h3><ul class="lista">{% for archivo in archivos_pdf %}
     <li><a href="{{ url_for('descargar_archivo_pdf', archivo_id=archivo.id) }}">{{ archivo.nombre_original }}</a> · {{ 'OC del cliente' if archivo.tipo == 'OC_CLIENTE' else 'Cotización de referencia' }} · {{ archivo.creado | fecha }}</li>
   {% endfor %}</ul>{% else %}<p>Sin documentos PDF adjuntos.</p>{% endif %}
@@ -147,7 +165,7 @@
             <thead><tr><th>Línea cotizada</th><th class="der">Cantidad en OC</th><th class="der">Precio unitario en OC</th></tr></thead>
             <tbody>
               {% for l in c.lineas %}<tr>
-                <td><input type="hidden" name="sku" value="{{ l.sku }}">{{ l.descripcion }} · <code>{{ l.codigo_fuente or l.sku }}</code><br><small>Cotizado: {{ l.cantidad }} · {{ l.precio_unitario | soles }} por unidad</small></td>
+                <td><input type="hidden" name="sku" value="{{ l.sku }}">{{ l.descripcion }} · <code>{{ l.codigo_fuente or l.sku }}</code><br><small>Cotizado: {{ l.cantidad }} · {{ l.precio_unitario | soles }} por unidad{% if c.descuento_pct %}<br>Descuento {{ c.descuento_pct }} % · neto {{ l.precio_unitario | neto(c.descuento_pct) | soles }}. Usa precios base o netos en toda la OC.{% endif %}</small></td>
                 <td><label class="solo-lector" for="oc-cant-{{ c.cotizacion_id }}-{{ loop.index }}">Cantidad de OC para {{ l.sku }}</label><input id="oc-cant-{{ c.cotizacion_id }}-{{ loop.index }}" type="number" name="cantidad_oc" min="1" step="1" placeholder="Cantidad recibida"></td>
                 <td><label class="solo-lector" for="oc-precio-{{ c.cotizacion_id }}-{{ loop.index }}">Precio de OC para {{ l.sku }}</label><input id="oc-precio-{{ c.cotizacion_id }}-{{ loop.index }}" type="number" name="precio_oc" min="0" step="0.01" placeholder="Precio recibido"></td>
               </tr>{% endfor %}

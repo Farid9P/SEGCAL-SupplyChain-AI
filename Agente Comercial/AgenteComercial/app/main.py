@@ -66,6 +66,7 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
     ruta_db = str(app.config["DB_PATH"])
     directorio_datos = Path(app.instance_path) if ruta_db == ":memory:" else Path(ruta_db).resolve().parent
     app.config["DOCUMENTOS_PDF_DIR"] = str(directorio_datos / "documentos_pdf")
+    app.jinja_env.filters["neto"] = mr.unitario_neto
     app.extensions["limitador"] = LimitadorIntentos()
     enviador_correo = correo_cotizaciones.EnviadorSMTP(os.environ, testing)
     app.extensions["correo_cotizaciones"] = enviador_correo
@@ -97,6 +98,31 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         return [dict(f) | {"stock_logistica": stock_por_sku.get(str(f["sku"]).upper(), no_disponible)}
                 for f in filas]
 
+    def cerrar_si_completo(pid, orden):
+        if not orden or not cliente_logistica.habilitado:
+            return False
+        parcial = g.db.execute("""
+            SELECT p.id,p.codigo,p.oc_ref,p.estado,COALESCE(p.ruc_compromiso,c.ruc) cliente_ruc,
+                   COALESCE(p.cliente_compromiso,c.empresa) cliente,q.numero cotizacion,q.version
+            FROM pedidos p JOIN clientes c ON c.id=p.cliente_id JOIN cotizaciones q ON q.id=p.cotizacion_id
+            WHERE p.id=? AND p.estado='ACEPTADO_PARCIAL'""", (pid,)).fetchone()
+        if not parcial:
+            return False
+        try:
+            from sie_pc4 import AgentesHTTP, cargar_mapa, verificar_expediente
+            datos = dict(parcial, id_orden=orden, moneda="PEN")
+            datos["items"] = [dict(r) for r in g.db.execute(
+                "SELECT pr.sku,pr.unidad,pi.cantidad FROM pedido_items pi JOIN productos pr "
+                "ON pr.id=pi.producto_id WHERE pi.pedido_id=?", (pid,))]
+            datos["trazabilidad"] = dict(oc_ref=datos["oc_ref"], pedido_comercial=datos["codigo"],
+                                          cotizacion=datos["cotizacion"], version=datos["version"])
+            fuentes = AgentesHTTP("", config.SIE_LOGISTICA_URL, "")
+            expediente = verificar_expediente(fuentes, orden, cargar_mapa(config.SIE_LOGISTICA_MAPA_PATH),
+                                               pedido_local=datos)
+            return mr.cerrar_parcial_verificado(g.db, pid, datos["codigo"], expediente)
+        except (ImportError, OSError, ValueError, KeyError, TypeError):
+            return False
+
     def actualizar_logistica_pedido(pedido, actor):
         pedido_id = pedido.get("pedido_id", pedido.get("id"))
         pedido_normalizado = dict(pedido) | {"pedido_id": pedido_id}
@@ -105,6 +131,10 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         resultado = integraciones.registrar_estado_logistico(g.db, pedido_normalizado, señal, actor)
         agentes_integrados.confirmar_evento_logistico(resultado)
         resultado["guias_despacho"] = integraciones.listar_guias_despacho(g.db, pedido_id)
+        if (pedido.get("estado") == "ACEPTADO_PARCIAL"
+                and any(guia.get("completo") for guia in resultado["guias_despacho"])
+                and cerrar_si_completo(pedido_id, id_orden)):
+            pedido["estado"] = "ACEPTADO"
         if id_orden and cliente_logistica.habilitado:
             try:
                 eventos = cliente_logistica.eventos_entrega(id_orden)
@@ -134,6 +164,9 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         if fechas:
             pedido["fecha_limite_inicial"] = fechas["fecha_limite_inicial"]
             pedido["fecha_entrega_real"] = fechas["fecha_entrega_real"]
+            if fechas["fecha_entrega_real"]:
+                resultado.update(estado="ENTREGADO", fecha_entrega_real=fechas["fecha_entrega_real"],
+                                 incidencia=False, fuente="LOGISTICA")
         return resultado
 
     def actualizar_logistica_cliente(cliente_id, actor):
@@ -238,6 +271,58 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         }
         flash(motivos.get(resultado.get("motivo"), "No pude leer el PDF. Revisa el archivo e inténtalo de nuevo."), "error")
         return False
+
+    ERRORES_LECTURA_PDF = {
+        "EXTENSION_INVALIDA": "Adjunta un archivo con extensión PDF.",
+        "FORMATO_INVALIDO": "El archivo no tiene un formato PDF válido.",
+        "PDF_PROTEGIDO": "El PDF está protegido con contraseña. Guarda una copia sin contraseña.",
+        "DEMASIADAS_PAGINAS": "El PDF supera el máximo de 6 páginas.",
+        "NO_LEIBLE": "No pude leer el contenido del PDF.",
+        "SIN_TEXTO": "El PDF parece escaneado o sin texto seleccionable. Usa un PDF digital o ingresa los datos en el chat.",
+        "TAMANO_INVALIDO": "El PDF está vacío o supera el límite de 2 MB.",
+        "LECTOR_NO_INSTALADO": "Falta instalar la dependencia de lectura PDF.",
+    }
+
+    def procesar_pdf_comercial(cliente_id, actor, rol, usuario_id, registrar, redactar, despues=None, **extra):
+        """Lee el PDF del formulario, ejecuta `registrar` y deja el resultado en el chat del cliente."""
+        archivo = request.files.get("documento_pdf")
+        if not archivo or not archivo.filename:
+            flash("Selecciona el PDF.", "error")
+            return False
+        contenido = archivo.stream.read(pdf_contacto.MAX_PDF_BYTES + 1)
+        if len(contenido) > pdf_contacto.MAX_PDF_BYTES:
+            flash("El PDF supera el límite de 2 MB.", "error")
+            return False
+        resultado = registrar(g.db, app.config["DOCUMENTOS_PDF_DIR"], cliente_id, archivo.filename, contenido,
+                              actor, rol, usuario_id, **extra)
+        if resultado.get("motivo") in ERRORES_LECTURA_PDF:
+            flash(ERRORES_LECTURA_PDF[resultado["motivo"]], "error")
+            return False
+        if despues and despues(resultado):
+            resultado = resultado | {"formulario": True}
+        mensaje = redactar(resultado)
+        if rol == "asesor":
+            chat_reglas.responder_documento(g.db, cliente_id, mensaje, asesor_id=usuario_id)
+            flash(mensaje, "ok" if resultado.get("ok") else "error")
+        else:
+            chat_reglas.responder_documento(g.db, cliente_id, mensaje)
+            if resultado.get("formulario"):
+                # Se abre después de dejar el mensaje: el saludo inicial del chat no debe pisar este estado.
+                chat_reglas.abrir_oc_pdf(g.db, cliente_id, resultado["cotizacion_id"], resultado["entrega_id"],
+                                         resultado["oc_ref"], resultado.get("medio_pago"))
+        return bool(resultado.get("ok"))
+
+    def registrar_cotizacion_pdf_desde_formulario(cliente_id, actor, rol, usuario_id=None):
+        return procesar_pdf_comercial(cliente_id, actor, rol, usuario_id, documentos_pdf.registrar_cotizacion,
+                                      documentos_pdf.mensaje_registro_cotizacion)
+
+    def registrar_oc_pdf_desde_formulario(cliente_id, actor, rol, usuario_id=None):
+        # Solo el cliente completa la entrega en su chat; el asesor sigue viendo el resultado en su ficha.
+        abre_formulario = (lambda r: bool(r.get("ok") and r.get("estado") == mr.PENDIENTE_ENTREGA
+                                          and r.get("entrega_id"))) if rol != "asesor" else None
+        return procesar_pdf_comercial(cliente_id, actor, rol, usuario_id, documentos_pdf.registrar_oc_pdf,
+                                      documentos_pdf.mensaje_registro_oc, despues=abre_formulario,
+                                      inventario=app.extensions["inventario"])
 
     # ------------------------------------------------------------ formatos de presentación
     ESTADO_COT = {"VIGENTE": "Vigente", "VENCIDA": "Vencida", "SUPERSEDIDA": "Reemplazada por una versión nueva",
@@ -376,6 +461,8 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
             p["oc_ref"], p["creado"]) == id_orden]
         if len(pedidos) > 1:
             abort(409)
+        if pedidos and pedidos[0]["estado"] == "ACEPTADO_PARCIAL" and cerrar_si_completo(pedidos[0]["id"], id_orden):
+            pedidos = [dict(pedidos[0], estado="ACEPTADO")]
         if not pedidos or pedidos[0]["estado"] != "ACEPTADO":
             abort(404)
         pedido = dict(pedidos[0])
@@ -451,6 +538,34 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
             if g.usuario:
                 return redirect(url_for(inicio_endpoint(g.usuario["rol"])))
             return redirect(url_for("login"))
+
+        if (g.usuario and request.method == "GET" and request.endpoint != "static"
+                and not testing and cliente_logistica.habilitado):
+            try:
+                g.pendientes_logistica = cliente_logistica.pendientes_ventas()
+            except (OSError, ValueError, TypeError):
+                g.pendientes_logistica = {}
+            if g.pendientes_logistica:
+                sql = "SELECT id,codigo,estado,cliente_id,oc_ref,creado FROM pedidos WHERE estado IN ('ACEPTADO','ACEPTADO_PARCIAL')"
+                params = ()
+                if g.usuario["rol"] == "cliente":
+                    sql += " AND cliente_id=?"
+                    params = (g.usuario["cliente_id"],)
+                for fila in g.db.execute(sql, params).fetchall():
+                    orden = logistica_directa.id_orden_desde_referencia(fila["oc_ref"], fila["creado"])
+                    if orden in g.pendientes_logistica:
+                        actualizar_logistica_pedido(dict(fila), "sistema")
+                        g.pendientes_logistica.pop(orden, None)
+
+    @app.get("/avisos/contador")
+    def contador_avisos():
+        if not g.usuario:
+            abort(401)
+        if g.usuario["rol"] == "cliente":
+            total = notificaciones.no_leidas(g.db, g.usuario["cliente_id"])
+        else:
+            total = notificaciones_internas.no_leidas(g.db, g.usuario["id"])
+        return {"total": total}, 200, {"Cache-Control": "no-store"}
 
     @app.teardown_request
     def cerrar_db(_exc):
@@ -770,6 +885,20 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
     def cliente_chat_documentos():
         cliente_id = g.usuario["cliente_id"]
         guardar_pdf_desde_formulario(cliente_id, f"cliente:{cliente_id}", "cliente", g.usuario["id"])
+        return redirect(url_for("cliente_chat") + "#ultimo")
+
+    @app.post("/cliente/chat/cotizacion-pdf")
+    @requiere_rol("cliente")
+    def cliente_chat_cotizacion_pdf():
+        cliente_id = g.usuario["cliente_id"]
+        registrar_cotizacion_pdf_desde_formulario(cliente_id, f"cliente:{cliente_id}", "cliente", g.usuario["id"])
+        return redirect(url_for("cliente_chat") + "#ultimo")
+
+    @app.post("/cliente/chat/oc-pdf")
+    @requiere_rol("cliente")
+    def cliente_chat_oc_pdf():
+        cliente_id = g.usuario["cliente_id"]
+        registrar_oc_pdf_desde_formulario(cliente_id, f"cliente:{cliente_id}", "cliente", g.usuario["id"])
         return redirect(url_for("cliente_chat") + "#ultimo")
 
     @app.post("/cliente/chat/reiniciar")
@@ -1462,6 +1591,22 @@ def create_app(db_path=None, testing=False, interprete=None, flujos_activos=None
         if not panel.obtener_contacto(g.db, cliente_id):
             abort(404)
         guardar_pdf_desde_formulario(cliente_id, f"asesor:{g.usuario['id']}", "asesor", g.usuario["id"])
+        return redirect(url_for("asesor_documentos_cliente", cliente_id=cliente_id, _anchor="documentos-pdf"))
+
+    @app.post("/copiloto/clientes/<int:cliente_id>/cotizacion-pdf")
+    @requiere_rol("asesor")
+    def asesor_cotizacion_pdf(cliente_id):
+        if not panel.obtener_contacto(g.db, cliente_id):
+            abort(404)
+        registrar_cotizacion_pdf_desde_formulario(cliente_id, f"asesor:{g.usuario['id']}", "asesor", g.usuario["id"])
+        return redirect(url_for("asesor_documentos_cliente", cliente_id=cliente_id, _anchor="documentos-pdf"))
+
+    @app.post("/copiloto/clientes/<int:cliente_id>/oc-pdf")
+    @requiere_rol("asesor")
+    def asesor_oc_pdf(cliente_id):
+        if not panel.obtener_contacto(g.db, cliente_id):
+            abort(404)
+        registrar_oc_pdf_desde_formulario(cliente_id, f"asesor:{g.usuario['id']}", "asesor", g.usuario["id"])
         return redirect(url_for("asesor_documentos_cliente", cliente_id=cliente_id, _anchor="documentos-pdf"))
 
     @app.post("/copiloto/clientes/<int:cliente_id>/chat/reiniciar")

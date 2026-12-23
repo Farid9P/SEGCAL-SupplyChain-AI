@@ -53,6 +53,24 @@ def _ahora(ahora):
     return ahora or datetime.now().replace(microsecond=0)
 
 
+def generar_oc_ref(conn, ahora=None):
+    """Número de OC asignado por el sistema, con el formato AAAA-NNNNNN que Logística y Finanzas reconocen.
+
+    Correlativo global (no por cliente) para que el enlace pedido <-> orden sea único."""
+    anio = _ahora(ahora).year
+    patron = f"{anio}-%"
+    mayor = 0
+    for (ref,) in conn.execute("SELECT oc_ref FROM pedidos WHERE oc_ref LIKE ?", (patron,)):
+        resto = ref[5:]
+        if len(ref) == 11 and resto.isdigit():
+            mayor = max(mayor, int(resto))
+    n = mayor + 1
+    while conn.execute("SELECT 1 FROM pedidos WHERE oc_ref=? OR (substr(creado,1,4)=? AND oc_ref LIKE ?)",
+                       (f"{anio}-{n:06d}", str(anio), f"%{n}")).fetchone():
+        n += 1
+    return f"{anio}-{n:06d}"
+
+
 def _iso(dt):
     return dt.isoformat(timespec="seconds")
 
@@ -787,6 +805,8 @@ def _precio_igual(a, b):
 
 def _diferencias_oc(conn, cot_id, items_oc):
     esperado = {l["sku"]: (l["cantidad"], l["precio_unitario"]) for l in _lineas_cotizacion(conn, cot_id)}
+    descuento = conn.execute("SELECT descuento_pct FROM cotizaciones WHERE id=?", (cot_id,)).fetchone()[0]
+    bases, netos = True, bool(descuento)
     recibido, dif = {}, []
     if not isinstance(items_oc, (list, tuple)):
         return [{"codigo": "OC_SIN_ITEMS"}]
@@ -808,8 +828,13 @@ def _diferencias_oc(conn, cot_id, items_oc):
             if recibido[sku][0] != esperado[sku][0]:
                 dif.append({"sku": sku, "codigo": "CANTIDAD_DIFERENTE", "cotizado": esperado[sku][0], "en_oc": recibido[sku][0]})
             pu = recibido[sku][1]
-            if not _precio_igual(pu, esperado[sku][1]):
+            base = _precio_igual(pu, esperado[sku][1])
+            neto = bool(descuento) and _precio_igual(pu, unitario_neto(esperado[sku][1], descuento))
+            bases, netos = bases and base, netos and neto
+            if not (base or neto):
                 dif.append({"sku": sku, "codigo": "PRECIO_DIFERENTE", "cotizado": esperado[sku][1], "en_oc": pu})
+    if not dif and not (bases or netos):
+        dif.append({"codigo": "PRECIOS_MEZCLADOS"})
     return dif
 
 
@@ -877,7 +902,8 @@ def confirmar_entrega_oc(conn, cliente_id, entrega_id, cotizacion_id, revision, 
 
 
 def registrar_oc(conn, cliente_id, cotizacion_id, oc_ref, items_oc, ahora=None, actor=None,
-                 medio_pago="PENDIENTE", inventario=None, entrega=None, correccion=None, entrega_confirmada=False):
+                 medio_pago="PENDIENTE", inventario=None, entrega=None, correccion=None, entrega_confirmada=False,
+                 entrega_por_confirmar=False):
     """El cliente acepta una cotización enviando su OC.
 
     Controles, en orden: cotización propia y VIGENTE -> OC no duplicada -> OC coincidente ->
@@ -887,11 +913,11 @@ def registrar_oc(conn, cliente_id, cotizacion_id, oc_ref, items_oc, ahora=None, 
     ahora, actor = _ahora(ahora), actor or f"cliente:{cliente_id}"
     with transaccion(conn):
         return _registrar_oc(conn, cliente_id, cotizacion_id, oc_ref, items_oc, ahora, actor,
-                             medio_pago, inventario, entrega, correccion, entrega_confirmada)
+                             medio_pago, inventario, entrega, correccion, entrega_confirmada, entrega_por_confirmar)
 
 
 def _registrar_oc(conn, cliente_id, cotizacion_id, oc_ref, items_oc, ahora, actor,
-                  medio_pago, inventario, entrega, correccion, entrega_confirmada):
+                  medio_pago, inventario, entrega, correccion, entrega_confirmada, entrega_por_confirmar=False):
     _refrescar(conn, ahora)
     cot = conn.execute("SELECT * FROM cotizaciones WHERE id=? AND cliente_id=?", (cotizacion_id, cliente_id)).fetchone()
     if not cot:
@@ -951,7 +977,8 @@ def _registrar_oc(conn, cliente_id, cotizacion_id, oc_ref, items_oc, ahora, acto
         return _rechazo("CREDITO_REQUIERE_APROBACION")
 
     if config.CONFIRMAR_ENTREGA_OC:
-        if actor.startswith(("asesor:", "supervisor:")):
+        # Una OC leída de un PDF no trae receptor ni dirección: queda pendiente de que el cliente los confirme.
+        if actor.startswith(("asesor:", "supervisor:")) or entrega_por_confirmar:
             return _pedir_confirmacion_entrega(conn, cliente_id, cotizacion_id, ref, items_oc, medio_pago,
                                               entrega, correccion, actor, ahora)
         if actor.startswith("demo:") and conn.execute(
@@ -1420,3 +1447,22 @@ def completar_saldo(conn, trabajador_id, pedido_id, ahora=None, inventario=None)
                    ahora, pedido_id=pedido_id)
         correo_cotizaciones.encolar_pedido(conn, pedido_id, "CONFIRMADO" if en_espera else "SALDO", ahora)
         return {"ok": True, "estado": "ACEPTADO", **_resumen_pedido(conn, pedido_id)}
+
+
+def cerrar_parcial_verificado(conn, pedido_id, codigo, expediente):
+    """Las salidas ya afectan a Logística. Cerrar sin reservarlas de nuevo en SQLite."""
+    if expediente["verificacion"]["estado"] != "VERIFICADO":
+        return False
+    with transaccion(conn):
+        cur = conn.execute("UPDATE pedidos SET estado='ACEPTADO',motivo=NULL,actualizado=? "
+                           "WHERE id=? AND codigo=? AND estado='ACEPTADO_PARCIAL'",
+                           (_iso(_ahora(None)), pedido_id, codigo))
+        if cur.rowcount:
+            conn.execute("UPDATE pedido_items SET faltante=0 WHERE pedido_id=?", (pedido_id,))
+            registrar(conn, "sistema", "CERRAR_DESPACHO_PARCIAL", f"pedido:{pedido_id}", "ACEPTADO",
+                      {"guias": expediente["guias"]}, _ahora(None))
+    return True
+
+
+def unitario_neto(precio, descuento):
+    return m(Decimal(str(precio)) * (100 - Decimal(str(descuento or 0))) / 100)

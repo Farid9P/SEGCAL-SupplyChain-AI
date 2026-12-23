@@ -145,3 +145,23 @@ CREATE TABLE IF NOT EXISTS eventos (
     detalle    TEXT,
     fecha_hora TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+
+ALTER TABLE guias ADD COLUMN IF NOT EXISTS origen TEXT NOT NULL DEFAULT 'pdf';
+CREATE TABLE IF NOT EXISTS movimientos_inventario (
+    id SERIAL PRIMARY KEY,
+    fecha TIMESTAMP NOT NULL DEFAULT now(),
+    id_producto TEXT NOT NULL,
+    descripcion TEXT NOT NULL,
+    cantidad NUMERIC NOT NULL,
+    tipo TEXT NOT NULL,
+    id_orden TEXT,
+    id_guia TEXT,
+    usuario TEXT
+);
+
+CREATE TABLE IF NOT EXISTS avisos_flota (
+    id BIGINT PRIMARY KEY,
+    contenido JSONB NOT NULL,
+    recibido TIMESTAMPTZ NOT NULL DEFAULT now()
+);

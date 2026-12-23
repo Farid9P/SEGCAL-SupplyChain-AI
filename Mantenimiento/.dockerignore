@@ -1,0 +1,5 @@
+*
+!requirements.txt
+!integrada.py
+!mantenimiento/
+**/__pycache__

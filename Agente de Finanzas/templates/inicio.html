@@ -124,7 +124,7 @@
           <form method="post" action="{{ url_for('decidir', orden=orden) }}">
             <input type="hidden" name="csrf" value="{{ session.csrf }}">
             <label>Operador<input name="actor" maxlength="120" required value="{{ session.actor | default('') }}"></label>
-            <label>Folio<input name="folio" maxlength="40" required></label>
+            <p class="modo">El folio de la factura de prueba se asigna automáticamente al registrarla (serie FP01).</p>
             <label>Importe en PEN<input name="importe" type="number" min="0.01" step="0.01" required value="{{ '%.2f' | format(doc.importe / 100) if doc.importe is not none else '' }}"></label>
             <label>Fecha de emisión<input name="emision" type="date" required></label>
             <label>Fecha de vencimiento<input name="vencimiento" type="date" required></label>

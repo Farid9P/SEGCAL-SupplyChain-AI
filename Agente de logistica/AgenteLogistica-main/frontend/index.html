@@ -12,7 +12,7 @@
 
   <header class="barra">
     <div class="marca-grupo">
-      <a class="marca" href="./" aria-label="SEGCAL, inicio">
+      <a class="marca" href="/" aria-label="SEGCAL, inicio">
         <span class="marca-logo"><img src="static/logo-segcal.jpg" alt="Logo SEGCAL"></span>
         <span class="marca-texto">
           <strong>Agente de Logística</strong>
@@ -26,61 +26,52 @@
     </div>
   </header>
 
-  <nav class="menu-operaciones" aria-label="Logística">
-    <a href="#pedidos" data-vista="pedidos">Pedidos y entregas</a>
-    <a href="#inventario" data-vista="inventario">Inventario</a>
-    <a href="#compras" data-vista="compras">Abastecimiento</a>
-    <a href="#despachos" data-vista="despachos">Despachos y guías</a>
-    <a href="#asistente" data-vista="asistente">Asistente</a>
-  </nav>
   <main id="contenido">
-    <h1 id="titulo-vista">Pedidos y entregas</h1>
-    <div id="tags" class="botones acciones-operativas">
-      <button type="button" data-area="pedidos asistente" class="chip" data-tag="pedidos">Ver pedidos</button>
-      <button type="button" data-area="pedidos asistente" class="chip" data-tag="pedido" data-pide="oc">Consultar pedido</button>
-      <button type="button" data-area="pedidos asistente" class="chip" data-tag="agenda">Agenda de entregas</button>
-      <button type="button" data-area="pedidos asistente" class="chip" data-tag="alertas">Alertas</button>
-      <button type="button" data-area="inventario" class="chip" data-tag="stock_bajo">Stock bajo</button>
-      <button type="button" data-area="inventario asistente" class="chip" data-tag="producto" data-pide="producto">Consultar stock</button>
-      <button type="button" data-area="inventario" class="chip" data-tag="calidad">Calidad de datos</button>
-      <button type="button" data-area="compras asistente" class="chip" data-tag="riesgo" data-pide="oc">Riesgo del pedido</button>
-      <button type="button" data-area="compras asistente" class="chip" data-tag="reposicion">Reposición por proveedor</button>
-      <button type="button" data-area="compras asistente" class="chip" data-tag="transito">Compras en tránsito</button>
-      <button type="button" data-area="despachos asistente" class="chip" data-tag="generar_guias">Preparar guías y salidas</button>
-      <button type="button" data-area="despachos asistente" class="chip" data-tag="guias">Guías registradas</button>
-      <button type="button" data-area="despachos" class="chip" data-tag="indicadores">Nivel de servicio</button>
-      <button type="button" data-area="despachos" class="chip" data-tag="contingencia">Contingencia</button>
-      <button type="button" data-area="pedidos despachos asistente" id="btn-pdf" class="chip chip-acento">Subir documento</button>
-      <button type="button" data-area="pedidos" id="btn-revisar" class="chip chip-acento">Revisar alertas</button>
-      <button type="button" data-area="pedidos compras" id="btn-manual" class="chip chip-secundario">Acciones manuales</button>
-    </div>
-    <section id="panel-operativo" class="panel-operativo" aria-labelledby="titulo-vista" aria-live="polite"></section>
+    <h1>Asistente de Logística</h1>
 
-    <section id="vista-chat" class="chat" aria-label="Conversación con el asistente de logística" hidden>
+    <aside class="aviso-datos aviso-empresa" role="note">
+      <span class="aviso-icono" aria-hidden="true">✓</span>
+      <span><strong>Control logístico SEGCAL.</strong> SmartClic sigue siendo el sistema oficial; toda modificación o registro requiere tu confirmación previa.</span>
+    </aside>
+
+    <details id="flota">
+      <summary id="flota-estado" aria-live="polite">Consultando vehículos…</summary>
+      <div id="flota-fichas"></div>
+      <h3>Últimos avisos de Mantenimiento</h3>
+      <ol id="flota-avisos"></ol>
+      <button class="chip" type="button" id="flota-actualizar">Actualizar vehículos</button>
+    </details>
+    <section class="chat" aria-label="Conversación con el asistente de logística">
       <div id="chat" class="mensajes" role="log" aria-live="polite"></div>
 
       <div class="controles">
+        <div id="tags" class="botones">
+          <button type="button" class="chip" data-tag="pedidos">Pedidos</button>
+          <button type="button" class="chip" data-tag="guias">Guías</button>
+          <button type="button" class="chip" data-tag="alertas">Alertas</button>
+          <button type="button" class="chip" data-tag="agenda">Agenda de hoy</button>
+          <button type="button" class="chip" data-tag="stock">Stock</button>
+          <button type="button" class="chip" data-tag="reposicion">Reposición</button>
+          <button type="button" class="chip" data-tag="transito">Compras en tránsito</button>
+          <button type="button" class="chip" data-tag="contingencia">Contingencia</button>
+          <button type="button" class="chip" data-tag="pedido" data-pide="oc">Consultar pedido</button>
+          <button type="button" class="chip" data-tag="plan_abastecimiento" data-pide="oc">Plan de abastecimiento</button>
+          <button type="button" class="chip" data-tag="registrar_despacho" data-pide="oc">Registrar despacho</button>
+          <button type="button" class="chip" data-tag="producto" data-pide="producto">Consultar producto</button>
+          <button type="button" id="btn-pdf" class="chip chip-acento">📄 Subir PDF</button>
+          <button type="button" id="btn-revisar" class="chip chip-acento">🔔 Revisar alertas</button>
+          <button type="button" id="btn-manual" class="chip chip-secundario">⚙ Acciones manuales</button>
+        </div>
+
         <form id="form-chat" class="entrada" autocomplete="off">
           <label class="solo-lector" for="texto">Escribe tu consulta logística</label>
-          <input id="texto" type="text" maxlength="2000" placeholder="Ej. ¿Qué falta para despachar el pedido PED-0001?" aria-label="Mensaje">
+          <input id="texto" type="text" placeholder="Escribe tu pregunta… ej.: ¿en qué estado está la OC 2393?" aria-label="Mensaje">
           <button type="submit" class="primario">Enviar</button>
         </form>
       </div>
     </section>
 
     <datalist id="lista-productos"></datalist>
-
-    <dialog id="dlg-operacion" aria-labelledby="titulo-operacion">
-      <form id="form-operacion">
-        <h2 id="titulo-operacion"></h2>
-        <div id="campos-operacion"></div>
-        <p id="error-operacion" role="alert"></p>
-        <menu>
-          <button type="button" id="cerrar-operacion" class="secundario">Cerrar</button>
-          <button type="submit" id="guardar-operacion" class="primario">Guardar</button>
-        </menu>
-      </form>
-    </dialog>
 
     <!-- Diálogo para consultar OC o Producto -->
     <dialog id="dlg-pedir">
@@ -98,15 +89,14 @@
     <!-- Diálogo para subir PDF (OC o Guía) -->
     <dialog id="dlg-pdf">
       <form method="dialog" id="form-pdf">
-        <h3>Lectura de documento</h3>
+        <h3>Lectura de documento PDF</h3>
         <label for="pdf-tipo">Tipo de documento</label>
         <select id="pdf-tipo">
           <option value="oc">Orden de compra (OC)</option>
           <option value="guia">Guía de remisión</option>
         </select>
-        <label for="pdf-archivo">PDF, imagen o Excel de OC</label>
-        <input type="file" id="pdf-archivo" accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png">
-        <p class="nota">Excel y CSV de OC se leen localmente. Los PDF e imágenes usan el lector de IA configurado.</p>
+        <label for="pdf-archivo">Archivo PDF</label>
+        <input type="file" id="pdf-archivo" accept="application/pdf">
         <menu>
           <button type="submit" value="cancel" class="secundario-verde">Cancelar</button>
           <button type="submit" value="ok" class="primario">Leer documento</button>
@@ -118,25 +108,22 @@
     <dialog id="dlg-manual">
       <form method="dialog" class="manual">
         <h3>Acciones manuales</h3>
-        <p class="nota">Los cambios quedan en la bitácora del sistema.</p>
+        <p class="nota">Estas acciones solicitan confirmación y quedan registradas en la bitácora del sistema.</p>
 
         <fieldset>
-          <legend>Confirmar datos de entrega</legend>
+          <legend>Entrega efectiva al cliente</legend>
           <div class="rejilla">
-            <label>Pedido <input id="ent-oc" placeholder="PED-0001"></label>
-            <label>Persona o área que recibe <input id="ent-receptor" maxlength="120"></label>
-            <label>Dirección <input id="ent-direccion" maxlength="250"></label>
-            <label>Fecha acordada <input id="ent-fecha" type="date"></label>
-            <label>Horario <input id="ent-ventana" maxlength="120"></label>
-            <label>Acordado por <input id="ent-por" maxlength="120"></label>
+            <label>Pedido u OC <input id="ef-oc"></label>
+            <label>Fecha de recepción <input type="date" id="ef-fecha"></label>
+            <label>Responsable <input id="ef-operador" maxlength="80"></label>
           </div>
-          <button type="button" class="primario" data-accion="entrega">Guardar datos de entrega</button>
+          <label><input type="checkbox" id="ef-confirmar"> Verifiqué la recepción completa del cliente</label>
+          <button type="button" class="primario" data-accion="entrega">Confirmar entrega</button>
         </fieldset>
-
         <fieldset>
           <legend>Reprogramar entrega (respaldo de Ventas)</legend>
           <div class="rejilla">
-            <label>Pedido <input id="rp-oc" placeholder="PED-0001"></label>
+            <label>N° de OC <input id="rp-oc" placeholder="ej. 2393"></label>
             <label>Nueva fecha <input id="rp-fecha" type="date"></label>
           </div>
           <div class="rejilla">

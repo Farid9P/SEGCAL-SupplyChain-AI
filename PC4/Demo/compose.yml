@@ -1,10 +1,11 @@
+name: segcal-demostracion-final
 x-openai: &openai
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4.1-mini}
   OPENAI_DOCUMENT_MODEL: ${OPENAI_DOCUMENT_MODEL:-gpt-4.1-mini}
 x-web: &web
   build: .
-  image: segcal-pc4-web
+  image: ${COMPOSE_PROJECT_NAME}-web
   volumes:
     - "../../Agente Comercial/AgenteComercial:/workspace/Agente Comercial/AgenteComercial:ro"
     - "../../Agente de Finanzas:/workspace/Agente de Finanzas:ro"
@@ -13,6 +14,7 @@ x-web: &web
     - "ensayo:/ensayo"
 x-config-web: &config-web
   <<: *openai
+  TZ: America/Lima
   MODO_DATOS: logistica_demo
   MODO_IA: auto
   FLUJOS_ACTIVOS: ambos
@@ -44,22 +46,53 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+  mantenimiento:
+    build: "../../Mantenimiento"
+    environment:
+      <<: *openai
+      MANTENIMIENTO_DB: /datos/flota.sqlite3
+      MANTENIMIENTO_LOGISTICA_TOKEN: ${MANTENIMIENTO_LOGISTICA_TOKEN:-}
+      MANTENIMIENTO_ESTANTERIAS_HABILITADAS: "false"
+      MANTENIMIENTO_DATOS_DEMO: "true"
+      PC4_VEHICULO_RESPALDO: "1"
+      MODO_IA: ${MANTENIMIENTO_MODO_IA:-openai}
+      GEMINI_API_KEY: ""
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+    volumes:
+      - flota:/datos
+      - enlace-flota:/enlace
+    ports:
+      - "127.0.0.1:15002:5002"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5002/', timeout=3)"]
+      interval: 4s
+      timeout: 4s
+      retries: 15
   logistica:
     build: "../../Agente de logistica/AgenteLogistica-main"
     environment:
+      SIE_ORQUESTADOR_TOKEN: segcal-orquestador-solo-demo-local
       <<: *openai
+      MANTENIMIENTO_URL: http://mantenimiento:5002
+      MANTENIMIENTO_TOKEN_ARCHIVO: /enlace/token
+      GEMINI_API_KEY: ""
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
       DATABASE_URL: postgresql://pc4:pc4_demo@db:5432/pc4
-      FECHA_SIMULADA: "2026-12-11"
+      TZ: America/Lima
       PC4_EXIGIR_PEDIDO_COMERCIAL: "1"
       WHATSAPP_MODO: simulado
       PYTHONPATH: "/integracion:/app"
     volumes:
       - "../../Integracion SIE:/integracion:ro"
+      - enlace-flota:/enlace:ro
       - "./sembrar_logistica.py:/demo/sembrar_logistica.py:ro"
+      - "./datos:/demo/datos:ro"
     command: ["sh", "-c", "python /demo/sembrar_logistica.py && exec uvicorn backend.main:app --host 0.0.0.0 --port 8000"]
     ports:
       - "127.0.0.1:18000:8000"
     depends_on:
+      mantenimiento:
+        condition: service_started
       db:
         condition: service_healthy
     healthcheck:
@@ -89,6 +122,7 @@ services:
     environment:
       SIE_COMERCIAL_URL: http://comercial:5000
       SIE_LOGISTICA_URL: http://logistica:8000
+      SIE_FINANZAS_URL: http://finanzas:5001
       SIE_FINANZAS_TOKEN: segcal-token-solo-demo-local
       SIE_ORQUESTADOR_TOKEN: segcal-orquestador-solo-demo-local
       PYTHONPATH: /integracion
@@ -108,6 +142,7 @@ services:
     command: ["python", "app.py", "--db", "/ensayo/finanzas.sqlite", "--host", "0.0.0.0"]
     environment:
       <<: *openai
+      TZ: America/Lima
       SIE_ORQUESTADOR_TOKEN: segcal-orquestador-solo-demo-local
       SIE_PC4_ORQUESTADOR_URL: http://orquestador:5011
       PYTHONPATH: /integracion
@@ -147,5 +182,7 @@ services:
       timeout: 4s
       retries: 15
 volumes:
+  flota:
+  enlace-flota:
   postgres-demo:
   ensayo:

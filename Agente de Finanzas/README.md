@@ -19,7 +19,7 @@ Abrir [Finanzas](http://127.0.0.1:5001). El modo de ensayo carga dos órdenes si
 | Paso | Ensayo | Resultado esperado |
 |---|---|---|
 | Caso normal | Abrir `2026-002398`. Registrar conformidad `CONF-DEMO-01`, fecha 10/12/2026, confirmante ficticio y 10 pares aceptados. | Estado **Listo para facturar**. |
-| Cierre normal | Registrar `FV-DEMO-01` de S/ 250.00, emisión 10/12/2026 y vencimiento 25/12/2026. | Factura de prueba y **S/ 250.00 por cobrar**. |
+| Cierre normal | Registrar la factura de S/ 250.00 (folio automático `FP01-000001`), emisión 10/12/2026 y vencimiento 25/12/2026. | Factura de prueba y **S/ 250.00 por cobrar**. |
 | Excepción | Abrir `2026-002399`. Dejar la conformidad pendiente e intentar registrar `FV-DEMO-02` con los mismos importes y fechas. | **Pendiente de revisión**, S/ 250.00 por facturar y bitácora del bloqueo. |
 
 Los importes del ensayo omiten impuestos. La conformidad se captura como referencia, fecha, confirmante y cantidades a partir de la evidencia que revisa el operador. El identificador del operador se declara en el formulario del entorno local.

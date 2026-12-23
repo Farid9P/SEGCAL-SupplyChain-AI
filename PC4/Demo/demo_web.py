@@ -10,7 +10,6 @@ from io import BytesIO, StringIO
 from pathlib import Path
 from threading import Lock
 from urllib.error import HTTPError
-from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from flask import Flask, Response, abort, flash, redirect, render_template, request, session, url_for
@@ -27,8 +26,8 @@ CASOS = {"normal": ("2026-910101", "cliente1@demo.pe", "GR-PC4-01"),
 SKU = "B86025321"
 DESCRIPCION = "GUANTE NITRILO 18 PUL (LARGO)VERDE T8"
 CANTIDAD = 10
-AHORA = datetime(2026, 12, 11, 9)
-FECHA = AHORA.date().isoformat()
+def hoy():
+    return datetime.now().date().isoformat()
 FINANZAS = Path("/ensayo/finanzas.sqlite")
 LOCK = Lock()
 app = Flask(__name__)
@@ -47,7 +46,7 @@ def entrega_del_caso_por_confirmar(conn, cliente_id, orden):
 
 
 def entrega_demo(cliente):
-    return {"fecha": FECHA, "receptor": cliente["representante"] or "Recepción de prueba",
+    return {"fecha": hoy(), "receptor": cliente["representante"] or "Recepción de prueba",
             "direccion": cliente["direccion"] or "Almacén de prueba", "ventana": "09:00 a 12:00"}
 
 
@@ -73,13 +72,13 @@ def preparar_cotizaciones(conn, caso, renovar_expirada=False):
     conn.execute("""UPDATE stock SET fisico=MAX(fisico,40)
                     WHERE producto_id=(SELECT id FROM productos WHERE sku=?)""", (SKU,))
     items = [{"sku": SKU, "cantidad": CANTIDAD}]
-    cot = motor.crear_cotizacion(conn, cliente["id"], items, AHORA)
-    solicitado = motor.solicitar_credito(conn, cliente["id"], cot["cotizacion_id"], 15, AHORA)
+    cot = motor.crear_cotizacion(conn, cliente["id"], items, datetime.now())
+    solicitado = motor.solicitar_credito(conn, cliente["id"], cot["cotizacion_id"], 15, datetime.now())
     aprobado = motor.resolver_escalamiento(conn, solicitado["escalamiento_id"], supervisor,
-                                           "APROBAR", params={"dias": 15}, ahora=AHORA)
+                                           "APROBAR", params={"dias": 15}, ahora=datetime.now())
     anterior = aprobado["nueva_cotizacion_id"]
     conn.execute("UPDATE productos SET precio_lista=23 WHERE sku=?", (SKU,))
-    vigente = motor.editar_cotizacion(conn, cliente["id"], anterior, items, AHORA)["cotizacion_id"]
+    vigente = motor.editar_cotizacion(conn, cliente["id"], anterior, items, datetime.now())["cotizacion_id"]
     conn.execute("""INSERT INTO demo_pc4 (caso,anterior,vigente) VALUES (?,?,?)
                  ON CONFLICT(caso) DO UPDATE SET anterior=excluded.anterior,vigente=excluded.vigente""",
                  (caso, anterior, vigente))
@@ -140,7 +139,7 @@ def registrar_caso(conn, caso, precio_anterior):
     resultado = motor.registrar_oc(
         conn, cliente["id"], anterior if precio_anterior else vigente, orden,
         [{"sku": SKU, "cantidad": CANTIDAD, "precio_unitario": 25 if precio_anterior else 23}],
-        AHORA, actor="demo:comercial", medio_pago="CREDITO_15",
+        datetime.now(), actor="demo:comercial", medio_pago="CREDITO_15",
         entrega=entrega_demo(cliente),
         entrega_confirmada=True,
     )
@@ -162,24 +161,17 @@ def despachar(conn, caso, codigo):
                          (codigo,)).fetchone()
     if not envio or envio["estado"] != "ENVIADO":
         raise RuntimeError("Comercial aún no completó el envío a Logística. Reintenta en 30 segundos.")
-    consulta_orden = "?" + urlencode({"oc": codigo})
-    estado = consultar(url, "/api/despacho/estado" + consulta_orden)
-    if estado["guias_despachadas"]:
+    preparado = consultar(url, "/api/despachos/preparar", {"oc": codigo})
+    if preparado["guias"]:
         return
-    pendiente = estado["guia_pendiente"]
-    if pendiente and pendiente != guia:
-        raise RuntimeError("Logística tiene una guía pendiente para el pedido. Confirma la salida desde Logística.")
-    if not pendiente:
-        consultar(url, "/api/despacho/despachar", {"oc": codigo})
-        formulario = consultar(url, "/api/despacho/formulario" + consulta_orden)
-        consultar(url, "/api/despacho/guia", {
-            **formulario, "oc": codigo, "id_guia": guia, "fecha_traslado": FECHA,
-            "punto_partida": "Almacén SEGCAL de prueba", "ubigeo_partida": "150101", "ubigeo_llegada": "150101",
-            "peso_bruto": "3", "placa": "PC4-DEMO", "conductor": "Transportista de prueba",
-            "conductor_dni": "00000000", "licencia": "DEMO-PC4",
-            "cantidades": {str(item["linea"]): item["saldo"] for item in formulario["items"]},
-        })
-    consultar(url, "/api/despacho/despachado", {"oc": codigo, "id_guia": guia, "fecha": FECHA})
+    if not preparado["items"] or any(i["cantidad_propuesta"] < i["saldo"] for i in preparado["items"]):
+        raise RuntimeError("Stock insuficiente para el caso completo. Revisa el plan en Logística.")
+    items = [{"id_producto": i["id_producto"], "descripcion": i["descripcion"], "cantidad": i["saldo"]}
+             for i in preparado["items"] if i["saldo"] > 0]
+    consultar(url, "/api/despachos/confirmar", {
+        "oc": codigo, "id_guia": guia, "fecha_traslado": max(hoy(), preparado["fecha_orden"] or hoy()),
+        "placa": "PC4DEMO", "conductor": "Transportista de prueba", "items": items,
+    })
 
 
 @app.get("/api/estado")
@@ -202,12 +194,21 @@ def panel():
             if FINANZAS.exists():
                 with closing(sqlite3.connect(FINANZAS)) as fin:
                     factura = fin.execute("SELECT folio,centavos FROM facturas WHERE orden=?", (orden,)).fetchone()
+            entrega = json.loads(pedido["entrega_json"]) if pedido else entrega_demo(cliente)
+            guias = []
+            if pedido:
+                try:
+                    info = consultar(config.SIE_LOGISTICA_URL, "/api/despachos/preparar", {"oc": orden})
+                    guias = info["guias"]
+                    entrega["fecha"] = info.get("fecha_vigente") or entrega.get("fecha")
+                except (RuntimeError, KeyError):
+                    pass
             resultados[caso] = {
-                "orden": orden, "guia": guia, "cliente": cliente["id"],
+                "orden": orden, "guia": ", ".join(guias) or guia, "registrada": bool(guias), "cliente": cliente["id"],
                 "cotizacion": f"{cot['numero']}-v{cot['version']}", "version": cot["version"],
                 "escalamiento": ultimo_escalamiento(conn, cliente["id"], orden, vigente),
                 "entrega_pendiente": entrega_pendiente,
-                "entrega": json.loads(pedido["entrega_json"]) if pedido else entrega_demo(cliente),
+                "entrega": entrega,
                 "telefono": cliente["telefono"],
                 "renovar_cotizacion": cot["estado"] == "EXPIRADA" and not pedido and not entrega_pendiente,
                 "pedido": pedido,
@@ -252,7 +253,7 @@ def muestra(caso):
     w = csv.writer(buffer)
     w.writerow(["numero_oc", "fecha_orden", "fecha_entrega", "cliente_ruc", "nombre_cliente", "sku",
                 "descripcion", "cantidad", "unidad", "precio_unitario"])
-    w.writerow([int(orden.split("-")[1]), FECHA, FECHA, "", "Cliente sintético", SKU, DESCRIPCION, CANTIDAD, "PAR",
+    w.writerow([int(orden.split("-")[1]), hoy(), hoy(), "", "Cliente sintético", SKU, DESCRIPCION, CANTIDAD, "PAR",
                 25 if caso == "excepcion" else 23])
     return Response(buffer.getvalue(), content_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="OC-PC4-{caso}.csv"'})
@@ -274,7 +275,7 @@ def muestra_pdf(caso, tipo):
     estilos = getSampleStyleSheet()
     numero_oc = int(orden.split("-")[1])
     portada = [Paragraph("SEGCAL - Documento sintético para PC4", estilos["Heading2"])]
-    datos = [("Orden de compra", f"OC {numero_oc}"), ("Fecha", FECHA),
+    datos = [("Orden de compra", f"OC {numero_oc}"), ("Fecha", hoy()),
              ("Cliente", cliente["empresa"] or "Cliente sintético"), ("RUC de prueba", cliente["ruc"] or "Sin asignar")]
     articulo = Paragraph(DESCRIPCION, ParagraphStyle("Detalle", parent=estilos["BodyText"], fontSize=8.5, leading=10))
     detalle = [SKU, articulo, str(CANTIDAD), "PAR"]
@@ -306,3 +307,18 @@ def muestra_pdf(caso, tipo):
                                                           tabla, Spacer(1, 18), Paragraph(pie, estilos["BodyText"])])
     return Response(buffer.getvalue(), content_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="PC4-{caso}-{tipo}.pdf"'})
+
+
+@app.get("/seguimiento")
+def seguimiento():
+    from urllib.parse import urlencode
+    clave = request.args.get("caso")
+    ruta = "/api/pc4/seguimiento"
+    if clave:
+        ruta += "?" + urlencode({"caso":clave})
+    try:
+        vista = consultar(os.environ.get("SIE_PC4_ORQUESTADOR_URL", "http://127.0.0.1:5011"),
+                          ruta, token=os.environ.get("SIE_ORQUESTADOR_TOKEN"), permitir_404=True)
+    except (RuntimeError, ValueError):
+        return render_template("seguimiento.html", v=None), 503, {"Cache-Control":"no-store"}
+    return render_template("seguimiento.html", v=vista), 200 if vista is not None else 404, {"Cache-Control":"no-store"}

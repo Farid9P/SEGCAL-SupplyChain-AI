@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block titulo %}Activos{% endblock %}
+{% block contenido %}
+<header class="cabecera"><div><h1>Activos</h1><p>Consulta la ficha, disponibilidad e historial de cada recurso.</p></div>
+<div class="acciones"><a class="boton secundaria" href="{{ url_for('exportar', informe='inventario') }}">Inventario CSV</a><a class="boton" href="{{ url_for('operacion', accion='alta') }}">Dar de alta</a></div></header>
+<section class="panel">
+  <form class="filtros" method="get">
+    <label>Buscar <input type="search" name="q" value="{{ q }}" placeholder="Código, nombre, placa o identificación"></label>
+    {% if estanterias %}<label>Tipo <select name="tipo"><option value="">Todos</option>
+      {% for clave, nombre in tipos.items() %}<option value="{{ clave }}"{% if tipo==clave %} selected{% endif %}>{{ nombre }}</option>{% endfor %}
+    </select></label>{% endif %}
+    <label class="check"><input type="checkbox" value="1" name="bajas"{% if bajas %} checked{% endif %}>Incluir bajas</label>
+    <button class="boton secundaria" type="submit">Filtrar</button>
+  </form>
+  {% if filas %}<div class="tabla"><table>
+    <thead><tr><th>Activo</th><th>Tipo</th><th>Responsable</th><th>Estado</th><th>Posiciones habilitadas</th></tr></thead>
+    <tbody>{% for a in filas %}<tr>
+      <td><a class="codigo" href="{{ url_for('detalle', codigo=a.codigo) }}">{{ a.codigo }}</a><small>{{ a.nombre }}</small>
+        {% if a.tipo == 'VEHICULO' %}<small>{{ a.placa or 'Sin placa para Logística' }}</small>{% endif %}</td>
+      <td>{{ tipos[a.tipo] }}</td><td>{{ a.responsable }}</td><td><span class="estado {{ a.estado|lower }}">{{ estado(a.estado) }}</span></td>
+      <td>{{ a.habilitadas ~ ' de ' ~ a.capacidad if a.capacidad is not none else '—' }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>{% else %}<p class="vacio">No hay activos para estos filtros.</p>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block titulo %}Cómo usar el agente{% endblock %}
+{% block contenido %}
+<header class="cabecera">
+  <div>
+    <h1>Cómo usar el agente</h1>
+    <p>Puedes trabajar desde el asistente o completar los formularios de cada sección.</p>
+  </div>
+</header>
+
+<div class="ayuda-rejilla">
+  <section class="panel">
+    <h2>Desde el asistente</h2>
+    <ol class="lista">
+      <li>Abre el <a href="{{ url_for('asistente') }}">Asistente</a> y escribe lo que necesitas o elige una opción rápida.</li>
+      <li>{% if config.DATOS_DEMO %}Prueba «¿Está disponible TR-01?» o «Reporta una avería en TR-01». Usa el código de la ficha que quieras gestionar.{% else %}Para consultar un activo o reportar una avería, indica el código que aparece en su ficha.{% endif %}</li>
+      <li>Completa los datos que te pida. Revisa el borrador y pulsa <strong>Confirmar</strong> para guardar.</li>
+    </ol>
+    <p>El encabezado del chat indica si usa reglas, Gemini u OpenAI. Si la IA deja de responder, puedes continuar escribiendo o usar los botones.</p>
+  </section>
+  <section class="panel">
+    <h2>Desde los formularios</h2>
+    <ol class="lista">
+      <li>En <a href="{{ url_for('activos') }}">Activos</a>, registra vehículos, edita sus fichas o dales de baja. Usa <strong>Incluir bajas</strong> para volver a consultar sus fichas.</li>
+      <li>En <a href="{{ url_for('calendario') }}">Calendario</a>, crea planes, programa revisiones y consulta las órdenes.</li>
+      <li>En <a href="{{ url_for('averias') }}">Averías y órdenes</a>, reporta una falla y abre su ficha para programar la reparación.</li>
+    </ol>
+  </section>
+  <section class="panel">
+    <h2>Seguimiento de una orden</h2>
+    <p>Registra la fecha programada, el retorno estimado y el responsable. Si cambia la fecha, usa <strong>Cambiar fechas</strong> y registra el motivo.</p>
+    <p>Al terminar la intervención, usa <strong>Cerrar y confirmar liberación</strong>. Indica el trabajo, el resultado y la fecha real de retorno. Consulta los cambios de disponibilidad en <a href="{{ url_for('historial') }}">Historial</a>.</p>
+  </section>
+  <section class="panel">
+    <h2>Adjuntos y descargas</h2>
+    <p>Sube PDF, JPG o PNG de hasta 5 MB desde el registro o pídele al asistente que adjunte evidencia indicando el folio.</p>
+    <p>Descarga las fichas, planes, averías y órdenes en PDF. El <a href="{{ url_for('exportar', informe='inventario') }}">inventario</a>, el <a href="{{ url_for('exportar', informe='calendario') }}">calendario</a> y el <a href="{{ url_for('exportar', informe='historial') }}">historial</a> se exportan en CSV.</p>
+  </section>
+  {% if estanterias %}
+  <section class="panel">
+    <h2>Estanterías y niveles</h2>
+    <p>Registra cada nivel y sus posiciones desde la ficha. Al reportar una avería, indica si afecta un nivel o toda la estantería. Consulta las posiciones habilitadas en la ficha y confirma la liberación al cerrar la orden.</p>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

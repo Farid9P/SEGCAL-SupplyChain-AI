@@ -118,6 +118,10 @@ def registrar_compra(conn, datos_compra):
     hoy = config.hoy()
     fecha_compra = reglas.a_fecha(datos_compra["fecha_compra"]) if datos_compra.get("fecha_compra") else hoy
     prometida = reglas.a_fecha(datos_compra.get("fecha_prometida"))
+    if orden and fecha_compra:
+        fecha_oc = conn.execute("SELECT fecha_orden FROM pedidos WHERE id_orden=%s", (orden,)).fetchone()["fecha_orden"]
+        if fecha_oc and fecha_compra < fecha_oc:
+            raise ValueError("La compra vinculada no puede ser anterior a la OC.")
     if not fecha_compra or not prometida or fecha_compra > hoy or prometida < fecha_compra:
         raise ValueError("Revisa la fecha de compra y la fecha de entrega prometida.")
     fila = conn.execute("""

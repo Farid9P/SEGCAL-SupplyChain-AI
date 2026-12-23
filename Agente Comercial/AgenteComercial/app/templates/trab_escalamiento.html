@@ -65,7 +65,7 @@
   <h2>Registrar la OC corregida</h2>
   {% if espera_entrega %}<p class="aviso atencion">OC corregida validada. Esperando la confirmación de entrega del cliente.</p>{% endif %}
   {% if vigente %}
-  <p>Solicita al cliente una OC corregida. Transcribe sus cantidades y precios para compararlos con {{ vigente.numero }} v{{ vigente.version }}.</p>
+  <p>Solicita al cliente una OC corregida. Las cantidades y precios se cargan automáticamente desde la versión vigente más reciente ({{ vigente.numero }} v{{ vigente.version }}); cámbialos solo si la OC del cliente indica otros valores.</p>
   <form method="post" action="{{ url_for('trab_oc_corregida', esc_id=e.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="cotizacion_id" value="{{ vigente.cotizacion_id }}">
@@ -80,8 +80,8 @@
       <thead><tr><th>Línea cotizada</th><th>Cantidad corregida</th><th>Precio corregido</th></tr></thead>
       <tbody>{% for l in vigente.lineas %}
       <tr><td><input type="hidden" name="sku" value="{{ l.sku }}">{{ l.sku }} · {{ l.cantidad }} × {{ l.precio_unitario | soles }}</td>
-        <td><input name="cantidad_oc" type="number" min="1" step="1" required aria-label="Cantidad de {{ l.sku }}"></td>
-        <td><input name="precio_oc" type="number" min="0" step="0.01" required aria-label="Precio de {{ l.sku }}"></td></tr>
+        <td><input name="cantidad_oc" type="number" min="1" step="1" required value="{{ l.cantidad }}" aria-label="Cantidad de {{ l.sku }}"></td>
+        <td><input name="precio_oc" type="number" min="0" step="0.01" required value="{{ '%.2f' | format(l.precio_unitario) }}" aria-label="Precio de {{ l.sku }}"></td></tr>
       {% endfor %}</tbody>
     </table></div>
     {% include "_entrega_oc.html" %}

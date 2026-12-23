@@ -18,7 +18,8 @@ def _ultimas(conn):
 
 def _alertas_actuales(conn, hoy: date):
     actuales = {}
-    for p in datos.cargar_pedidos(conn, hoy):
+    pedidos = datos.cargar_pedidos(conn, hoy)
+    for p in pedidos:
         if p["nivel"]:
             actuales[("entrega", p["id_orden"])] = (
                 p["nivel"],
@@ -34,6 +35,25 @@ def _alertas_actuales(conn, hoy: date):
                 f"{r['estado']} · {r['id_producto']} {r['descripcion']} · "
                 f"stock {float(r['stock_actual']):g} / mín {float(r['stock_minimo'] or 0):g}{extra}",
             )
+    # Abastecimiento: la demanda (saldo de pedidos abiertos) supera lo que hay en stock.
+    inv = datos.cargar_inventario(conn)
+    comp = datos.comprometido(pedidos, inv)
+    for r in inv:
+        dem = comp.get((r["id_producto"], r["descripcion"]), 0.0)
+        faltante = dem - float(r["stock_actual"] or 0)
+        if faltante > 0:
+            transito = float(r["en_transito"] or 0)
+            cubierto = " · cubierto por compras en tránsito" if transito >= faltante else ""
+            actuales[("abastecimiento", f"{r['id_producto']}|{r['descripcion']}")] = (
+                "FALTA ABASTECER",
+                f"FALTA ABASTECER · {r['id_producto']} {r['descripcion']} · demanda {dem:g} / stock "
+                f"{float(r['stock_actual']):g} / faltan {faltante:g} / en tránsito {transito:g}{cubierto}",
+            )
+    for (idp, desc), dem in datos.demanda_sin_inventario(pedidos, inv).items():
+        actuales[("abastecimiento", f"{idp}|{desc}")] = (
+            "FALTA ABASTECER - SIN INVENTARIO",
+            f"FALTA ABASTECER · {idp} {desc} · demanda {dem:g} / sin registro en inventario / faltan {dem:g}",
+        )
     return actuales
 
 
@@ -89,7 +109,7 @@ def emitir_riesgos(conn, hoy: date) -> int:
     pedidos = datos.cargar_pedidos(conn, hoy)
     inv = datos.cargar_inventario(conn)
     for p in pedidos:
-        if p["estado"] == reglas.ESTADO_COMPLETO:
+        if p["estado"] in reglas.ESTADOS_CERRADOS:
             continue
         riesgos = herramientas.calcular_riesgo(pedidos, inv, p, hoy)
         malos = [r for r in riesgos if r["resultado"] == "Ya no llega a tiempo"]
@@ -99,6 +119,7 @@ def emitir_riesgos(conn, hoy: date) -> int:
         mas_temprana = max(r["llegada"] for r in malos)
         contenido = {
             "id_orden": p["id_orden"],
+            "trazabilidad": p.get("trazabilidad_comercial"),
             "motivo": "faltante de stock o plazo del proveedor que no llega",
             "articulos": [f"{r['id_producto']} {r['descripcion']}" for r in malos],
             "fecha_mas_temprana_posible": mas_temprana.isoformat(),

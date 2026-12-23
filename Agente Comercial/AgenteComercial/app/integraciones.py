@@ -6,6 +6,7 @@ fixtures sintéticos locales cuando SIE_FALLBACK_SINTETICO está habilitado.
 """
 import json
 import math
+import os
 from datetime import date, datetime
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -44,12 +45,16 @@ class AgentesIntegrados:
     def _remoto(self, agente, ruta, datos):
         if self.transporte is not None:
             respuesta = self.transporte(agente, dict(datos))
-        elif self.url:
+        elif self.url or (agente == "finanzas" and not self.fallback and os.getenv("SIE_PC4_ORQUESTADOR_URL")):
+            url, token = self.url, self.api_key
+            if agente == "finanzas" and not url:
+                url = os.environ["SIE_PC4_ORQUESTADOR_URL"].rstrip("/")
+                token = os.environ.get("SIE_ORQUESTADOR_TOKEN", "")
             cuerpo = json.dumps(datos).encode("utf-8")
             headers = {"Content-Type": "application/json", "Accept": "application/json"}
-            if self.api_key:
-                headers["Authorization"] = f"Bearer {self.api_key}"
-            req = Request(self.url + ruta, data=cuerpo, headers=headers, method="POST")
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+            req = Request(url + ruta, data=cuerpo, headers=headers, method="POST")
             with urlopen(req, timeout=self.timeout) as resp:
                 if resp.status != 200:
                     return None
@@ -66,7 +71,7 @@ class AgentesIntegrados:
         if not isinstance(r, dict) or r.get("situacion") not in ("AL_DIA", "MOROSO", "SIN_LINEA"):
             return None
         linea = r.get("linea_credito")
-        if linea not in ("ACTIVA", "NO_AUTORIZADA"):
+        if linea not in ("ACTIVA", "NO_AUTORIZADA", "NO_DISPONIBLE"):
             return None
         limite, utilizado = r.get("limite"), r.get("utilizado")
         if (isinstance(limite, bool) or not isinstance(limite, (int, float)) or limite < 0

@@ -11,7 +11,6 @@ REGLAS DE DATOS:
 - Respeta la descripción completa del producto, uniendo las líneas que estén cortadas.
 - Fechas en formato AAAA-MM-DD: fecha_emision y fecha_traslado (fecha de inicio de traslado).
 - placa del vehículo y conductor (nombre) si aparecen; si no, cadena vacía.
-- Si algún dato falta o es ilegible, usa cadena vacía o null, según su tipo, y márcalo como dudoso.
-- El precio unitario de cada línea se deja en null para las guías.
+- No inventes datos: si algún código o texto no se lee con claridad en el escaneo, devuélvelo como lo veas y agrega el nombre del campo a campos_dudosos (cabecera) o al campos_dudosos de la línea. Si un dato no aparece, cadena vacía (o 0 en números) y márcalo también como dudoso.
 - Nombres válidos en campos_dudosos de cabecera: id_guia, observaciones, cliente_ruc, cliente_nombre, fecha_traslado.
 - Nombres válidos en campos_dudosos de cada línea: id_producto, cantidad, unidad, descripcion.

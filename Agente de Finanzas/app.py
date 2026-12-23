@@ -101,6 +101,16 @@ def crear_app(ruta_db, fuentes, demo=False, mapa=MAPA, lector=None):
         ):
             abort(400)
 
+    @app.get("/api/interna/estado-cliente/<int:cliente_id>")
+    def estado_cliente(cliente_id):
+        clave = os.getenv("SIE_ORQUESTADOR_TOKEN", "")
+        if not clave or not hmac.compare_digest(request.headers.get("Authorization", "").encode(),
+                                                  ("Bearer " + clave).encode()):
+            abort(401)
+        facturas = g.db.execute("""SELECT * FROM facturas
+            WHERE json_extract(evidencia,'$.detalle_factura.cliente_id')=?""", (cliente_id,)).fetchall()
+        return situacion_cliente(g.db, facturas, date.today())
+
     @app.teardown_request
     def cerrar(error):
         if "db" in g:
@@ -346,7 +356,8 @@ def crear_app(ruta_db, fuentes, demo=False, mapa=MAPA, lector=None):
                 conformidad = db.execute("SELECT * FROM conformidades WHERE orden=?", (orden,)).fetchone()
                 resultado = f.evaluar(doc, conformidad)
                 if accion == "facturar" and resultado["estado"] == f.LISTO:
-                    factura = f.validar_factura(request.form, doc)
+                    folio = f.siguiente_folio(db, lambda candidato: c.folio_importado(db, candidato))
+                    factura = f.validar_factura(request.form, doc, folio)
                     if factura[1] < conformidad["fecha"]:
                         raise ValueError("La emisión de prueba debe ser igual o posterior a la conformidad.")
                     if db.execute("SELECT 1 FROM facturas WHERE folio=?", (factura[0],)).fetchone():
@@ -458,6 +469,16 @@ def guardar_conformidad(db, orden, doc, formulario):
                   ON CONFLICT(orden) DO UPDATE SET guia=excluded.guia, referencia=excluded.referencia,
                   fecha=excluded.fecha, confirmante=excluded.confirmante, cantidades=excluded.cantidades""",
                (orden, doc["guia"]["id_guia"], referencia, fecha, confirmante, json.dumps(cantidades)))
+
+
+def situacion_cliente(db, facturas, hoy):
+    """Solo se informa mora sobre facturas propias identificadas y saldos conciliados."""
+    if not facturas:
+        return {"situacion": "NO_DISPONIBLE"}
+    vencido = sum(max(0, c.saldo_factura(db, fac)) for fac in facturas
+                  if date.fromisoformat(fac["vencimiento"]) < hoy)
+    return {"situacion": "MOROSO" if vencido else "AL_DIA",
+            "linea_credito": "NO_DISPONIBLE", "limite": 0, "utilizado": 0}
 
 
 def main():

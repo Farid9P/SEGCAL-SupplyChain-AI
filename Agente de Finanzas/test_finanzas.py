@@ -68,7 +68,7 @@ class FinanzasTests(unittest.TestCase):
                          confirmante="Cliente demo", cantidad_B86025321=cantidad)
 
     def facturar(self, importe="250.00", vencimiento="2026-12-25"):
-        return self.post("facturar", folio="FACT-DEMO-01", emision="2026-12-10",
+        return self.post("facturar", emision="2026-12-10",
                          vencimiento=vencimiento, importe=importe)
 
     def consultar(self, sql):
@@ -119,7 +119,7 @@ class FinanzasTests(unittest.TestCase):
         self.conformidad()
         self.facturar()
         for pregunta, esperado in (
-            ("¿Cuándo vence la factura FACT-DEMO-01?", "Vencimiento: 2026-12-25"),
+            ("¿Cuándo vence la factura FP01-000001?", "Vencimiento: 2026-12-25"),
             ("¿Dónde está la factura de la OC 990009?", "pulsa «Sincronizar despachos»"),
         ):
             with self.subTest(pregunta=pregunta):
@@ -131,7 +131,7 @@ class FinanzasTests(unittest.TestCase):
         listo = self.conformidad().get_data(as_text=True)
         self.assertIn("LISTO PARA FACTURAR", listo)
         factura = self.facturar().get_data(as_text=True)
-        self.assertIn("Factura de prueba FACT-DEMO-01", factura)
+        self.assertIn("Factura de prueba FP01-000001", factura)
         self.assertIn("S/ 250.00", factura)
         self.assertIn("2026-12-25", factura)
         self.facturar()
@@ -157,12 +157,12 @@ class FinanzasTests(unittest.TestCase):
         with patch.object(self.fuentes, "expediente", side_effect=AssertionError):
             with self.client.get(ruta + ".pdf") as respuesta:
                 self.assertEqual(respuesta.mimetype, "application/pdf")
-                self.assertIn("Factura-prueba-FACT-DEMO-01.pdf", respuesta.headers["Content-Disposition"])
+                self.assertIn("Factura-prueba-FP01-000001.pdf", respuesta.headers["Content-Disposition"])
                 self.assertTrue(respuesta.data.startswith(b"%PDF-"))
         chat = self.client.post(ruta + "/whatsapp", data=datos)
         destino = urlsplit(chat.location)
         self.assertEqual((chat.status_code, destino.netloc, destino.path), (303, "wa.me", "/51912345678"))
-        self.assertIn("FACT-DEMO-01", parse_qs(destino.query)["text"][0])
+        self.assertIn("FP01-000001", parse_qs(destino.query)["text"][0])
         invalido = self.client.post(ruta + "/whatsapp", data={**datos, "telefono": "abc"})
         self.assertEqual(invalido.location, f"/pedidos/{self.orden}")
 
@@ -258,7 +258,7 @@ class FinanzasTests(unittest.TestCase):
         self.facturar()
         cxp = b"referencia,tercero,fecha,moneda,saldo_pendiente\nFP-01,Proveedor demo,2026-12-10,PEN,200\n"
         banco = (b"cuenta,id_movimiento,fecha,moneda,importe,referencia\n"
-                 b"CTA-01,M-01,2026-12-11,PEN,100,FACT-DEMO-01\n"
+                 b"CTA-01,M-01,2026-12-11,PEN,100,FP01-000001\n"
                  b"CTA-01,M-02,2026-12-12,PEN,-200,FP-01\n"
                  b"CTA-01,M-03,2026-12-13,PEN,50,\n")
         for tipo, datos in (("CXP", cxp), ("banco", banco), ("banco", banco)):
@@ -283,3 +283,17 @@ class FinanzasTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFolioAutomatico(unittest.TestCase):
+    def test_folio_correlativo_y_sin_repetir(self):
+        import sqlite3
+        import finanzas as f
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        db.execute("CREATE TABLE facturas(orden TEXT, folio TEXT)")
+        self.assertEqual(f.siguiente_folio(db), "FP01-000001")
+        db.execute("INSERT INTO facturas VALUES ('2026-000001','FP01-000001')")
+        db.execute("INSERT INTO facturas VALUES ('2026-000002','FP01-000007')")
+        self.assertEqual(f.siguiente_folio(db), "FP01-000008")
+        self.assertEqual(f.siguiente_folio(db, ocupado=lambda folio: folio == "FP01-000008"), "FP01-000009")

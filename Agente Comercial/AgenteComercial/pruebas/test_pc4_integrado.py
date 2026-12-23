@@ -137,7 +137,10 @@ class TestPC4Integrado(Web):
             "csrf_token": csrf, "accion": f"abrir_escalamiento:{caso['id']}",
         })
         self.assertEqual(salto.location, f"/trabajador/escalamientos/{caso['id']}")
-        self.assertIn("Registrar la OC corregida", self.supervisor.get(salto.location).get_data(as_text=True))
+        pagina = self.supervisor.get(salto.location).get_data(as_text=True)
+        self.assertIn("Registrar la OC corregida", pagina)
+        self.assertIn('name="cantidad_oc" type="number" min="1" step="1" required value="10"', pagina)   # desde la v3 vigente
+        self.assertIn('name="precio_oc" type="number" min="0" step="0.01" required value="23.00"', pagina)
         corregida = self.supervisor.post(salto.location + "/oc-corregida", data={
             "csrf_token": csrf, **self._formulario_oc(23, self.vigente["cotizacion_id"]),
         }, follow_redirects=True)

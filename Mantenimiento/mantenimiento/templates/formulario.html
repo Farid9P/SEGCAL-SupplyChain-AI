@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{% block contenido %}
+<header class="cabecera"><div><h1>{{ titulo }}</h1><p>Completa los datos para guardar el registro.</p></div>
+  <a class="boton secundaria" href="{{ url_for('asistente') }}">Abrir asistente</a></header>
+{% if error %}<p class="aviso error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" class="panel formulario">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <div class="campos">
+    {% for f in campos %}
+      {% set valor=datos.get(f.clave) or '' %}
+      <label{% if f.clase == 'largo' %} class="ancho"{% endif %}>{{ f.etiqueta }}{% if f.opcional %} <small>Opcional</small>{% endif %}
+      {% if f.clase == 'opciones' %}
+      <select name="{{ f.clave }}"{% if not f.opcional %} required{% endif %}>
+        <option value="">Selecciona</option>
+        {% for clave, etiqueta in f.opciones.items() if estanterias or clave != 'ESTANTERIA' %}
+        <option value="{{ clave }}"{% if valor==clave %} selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
+      </select>
+      {% elif f.clase == 'largo' %}
+      <textarea name="{{ f.clave }}" maxlength="900"{% if not f.opcional %} required{% endif %}>{{ valor }}</textarea>
+      {% else %}
+      <input type="{{ 'date' if f.clase=='fecha' else 'number' if f.clase=='entero' else 'text' }}"
+             name="{{ f.clave }}" value="{{ valor }}"{% if f.clase=='entero' %} min="1" max="3650"{% endif %}
+             {% if f.clase=='texto' %} maxlength="120"{% elif f.clase=='placa' %} maxlength="40" placeholder="Ej. ABC-123"{% endif %}{% if not f.opcional %} required{% endif %}>
+      {% endif %}
+      </label>
+    {% endfor %}
+  </div>
+  {% if accion == 'baja' %}<p class="nota">La baja retira el activo de la operación y conserva su historial.</p>{% endif %}
+  {% if accion == 'cerrar' %}<p class="nota">Guarda el cierre cuando el responsable haya confirmado el regreso a operación del alcance intervenido.</p>{% endif %}
+  <button class="boton" type="submit">Guardar {{ 'y confirmar liberación' if accion == 'cerrar' else 'registro' }}</button>
+</form>
+{% endblock %}

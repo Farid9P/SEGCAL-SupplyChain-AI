@@ -26,7 +26,7 @@
     <dt>Registrado</dt><dd>{{ p.creado | fecha }}</dd>
     <dt>Última actualización</dt><dd>{{ p.actualizado | fecha }}</dd>
     {% if p.entrega.fecha %}
-    <dt>Fecha de entrega registrada</dt><dd>{{ p.entrega.fecha | fecha }}</dd>
+    <dt>Fecha de entrega registrada originalmente</dt><dd>{{ p.entrega.fecha | fecha }}</dd>
     <dt>Recibe</dt><dd>{{ p.entrega.receptor }}</dd>
     <dt>Dirección de entrega</dt><dd>{{ p.entrega.direccion }}</dd>
     <dt>Horario de recepción</dt><dd>{{ p.entrega.ventana }}</dd>

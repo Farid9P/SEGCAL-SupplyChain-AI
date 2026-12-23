@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block titulo %}Calendario{% endblock %}
+{% block contenido %}
+<header class="cabecera"><div><h1>Calendario</h1><p>Revisiones recurrentes, fechas de reparación y retorno estimado.</p></div>
+<div class="acciones"><a class="boton secundaria" href="{{ url_for('exportar', informe='calendario') }}">Calendario CSV</a><a class="boton" href="{{ url_for('operacion', accion='plan') }}">Crear plan</a></div></header>
+<section class="panel">
+  <div class="encabezado-seccion"><h2>Planes preventivos</h2></div>
+  {% if planes %}<div class="tabla"><table>
+    <thead><tr><th>Plan</th><th>Activo</th><th>Frecuencia</th><th>Próxima revisión</th><th>Responsable</th><th>Estado</th></tr></thead>
+    <tbody>{% for p in planes %}<tr>
+      <td><a class="codigo" href="{{ url_for('detalle', codigo=p.codigo) }}">{{ p.codigo }}</a><small>{{ p.tarea }}</small></td>
+      <td><a href="{{ url_for('detalle', codigo=p.activo_codigo) }}">{{ p.activo_codigo }}</a></td>
+      <td>{{ p.frecuencia }} días</td><td>{{ p.proxima }}</td><td>{{ p.responsable }}</td>
+      <td>{% if p.fecha_baja %}Activo dado de baja{% elif not p.habilitado %}En pausa{% elif p.proxima < hoy %}<span class="estado fuera_servicio">Vencido</span>{% else %}Habilitado{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>{% else %}<p class="vacio">Aún no hay planes preventivos.</p>{% endif %}
+</section>
+<section class="panel"><div class="encabezado-seccion"><h2>Órdenes y fechas</h2><a href="{{ url_for('averias') }}#ordenes">Ver órdenes</a></div>
+  {% if ordenes %}<div class="tabla"><table><thead><tr><th>Orden</th><th>Activo</th><th>Programada</th><th>Regreso estimado</th><th>Retorno real</th><th>Estado</th></tr></thead>
+  <tbody>{% for o in ordenes %}<tr><td><a class="codigo" href="{{ url_for('detalle', codigo=o.codigo) }}">{{ o.codigo }}</a></td>
+  <td>{{ o.activo_codigo }}</td><td>{{ o.programada }}</td><td>{{ o.estimada or 'Por definir' }}</td><td>{{ o.retorno or '—' }}</td>
+  <td><span class="estado {{ o.estado|lower }}">{{ estado(o.estado) }}</span></td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="vacio">Aún no hay órdenes programadas.</p>{% endif %}
+</section>
+{% endblock %}

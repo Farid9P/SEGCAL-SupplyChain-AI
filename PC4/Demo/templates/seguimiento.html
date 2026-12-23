@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seguimiento de operaciones · SEGCAL</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
+</head><body>
+<header><div class="ancho">
+<p><a href="{{ url_for('panel') }}">← Volver al panel</a>　 /　 SEGCAL · Orquestador</p>
+<h1>Seguimiento de operaciones</h1>
+</div></header>
+<main class="ancho seguimiento">
+{% if v is none %}
+<p class="aviso">No se pudo abrir la operación. <a href="{{ url_for('seguimiento') }}">Consultar la lista actual</a></p>
+{% elif not v.opciones %}
+<article><h2>Sin operaciones registradas</h2><p>Registra una OC en Comercial o inicia uno de los casos del panel.</p></article>
+{% else %}
+<form method="get" class="selector">
+<label for="caso">Pedido o escalamiento</label>
+<select name="caso" id="caso">{% for caso in v.opciones %}
+<option value="{{ caso.clave }}" {% if caso.clave == v.clave %}selected{% endif %}>{{ caso.codigo }} · OC {{ caso.oc }}</option>
+{% endfor %}</select>
+<button>Consultar</button>
+</form>
+<div class="recorrido">
+<article class="balance">
+<p class="encima">OC {{ v.oc }}</p><h2>{{ v.codigo }}</h2>
+<dl><div><dt>Estado comercial</dt><dd>{{ v.estado }}</dd></div>
+<div><dt>Logística</dt><dd>{{ v.situacion }}</dd></div>
+<div><dt>Control del orquestador</dt><dd>{{ v.control }}</dd></div>
+<div><dt>Factura</dt><dd>{{ v.factura or 'Sin evidencia de factura' }}</dd></div></dl>
+{% for alerta in v.avisos %}<p class="aviso">{{ alerta }}</p>{% endfor %}
+<strong>Siguiente paso</strong><p>{{ v.siguiente }}</p>
+<a href="{{ url_for('seguimiento', caso=v.clave) }}">Actualizar seguimiento ↻</a>
+</article>
+<article><h2>Historial de la operación</h2>
+<p class="nota">Hora de Lima · Las alertas se conservan tras resolverlas. Los casos automáticos simulan decisiones de supervisión y del cliente.</p>
+<ol class="historial">{% for e in v.eventos %}
+<li class="{{ e.clase }}"><div><strong>{{ e.agente }}</strong>
+{% if e.clase == 'alerta' %}<span>Alerta</span>{% elif e.clase == 'decision' %}<span>Decisión</span>{% endif %}
+<time>{{ e.fecha }}</time></div>{{ e.texto }}</li>
+{% endfor %}</ol>
+</article></div>
+{% endif %}
+</main></body></html>

@@ -85,3 +85,22 @@ def test_varios_numeros_de_oc():
     assert r.numeros_oc("OC 2393 ATACOCHA") == ["2393"]
     assert r.numeros_oc("OC 2393 Y OC 2401, OC 2393") == ["2393", "2401"]
     assert r.numeros_oc("PROC 55 sin orden") == []
+
+
+def test_estado_vista_stock_considera_la_demanda():
+    from backend import reglas
+    assert reglas.estado_vista_stock(0, 5, 0) == "SIN STOCK"          # sin unidades
+    assert reglas.estado_vista_stock(3, 5, 5) == "SIN STOCK"          # demanda 5, oferta 3: disponible 0
+    assert reglas.estado_vista_stock(40, 5, 38) == "BAJO STOCK"       # disponible 2 < mínimo 5
+    assert reglas.estado_vista_stock(4, 5, 0) == "BAJO STOCK"         # stock bajo el mínimo
+    assert reglas.estado_vista_stock(40, 5, 5) == "STOCK"
+    assert reglas.estado_vista_stock(10, None, 0) == "STOCK"          # sin mínimo definido
+
+
+def test_pedido_entregado_queda_cerrado():
+    from datetime import date
+    from backend import reglas
+    hoy, vigente = date(2026, 12, 18), date(2026, 12, 18)
+    assert reglas.ESTADO_ENTREGADO in reglas.ESTADOS_CERRADOS and reglas.ESTADO_COMPLETO in reglas.ESTADOS_CERRADOS
+    assert reglas.nivel_alerta(hoy, vigente, reglas.ESTADO_ENTREGADO) is None          # sin alertas de entrega
+    assert reglas.situacion_despacho(False, False, reglas.ESTADO_ENTREGADO) == "Despachado"

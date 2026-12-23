@@ -25,6 +25,10 @@ def cargar_pedidos(conn, hoy: date):
             "SELECT DISTINCT ON (id_orden) * FROM reprogramaciones ORDER BY id_orden, id DESC"
         ).fetchall()
     }
+    # Entrega efectiva confirmada por Logística (evento pedido_entregado): {id_orden: fecha real}
+    entregas = {r["id_orden"]: reglas.a_fecha(r["fecha"]) for r in conn.execute(
+        "SELECT contenido->>'id_orden' AS id_orden, contenido->>'fecha_entrega_real' AS fecha "
+        "FROM eventos WHERE tipo='pedido_entregado'").fetchall()}
     guias_por_orden = {}
     for g in guias:
         g["items"] = guia_items.get(g["id_guia"], [])
@@ -40,6 +44,9 @@ def cargar_pedidos(conn, hoy: date):
         saldo_total = sum(x["saldo"] for x in saldo)
         vigente = repro[p["id_orden"]]["fecha_nueva"] if p["id_orden"] in repro else p["fecha_entrega_original"]
         estado = reglas.estado_pedido(hoy, vigente, len(gs), saldo_total)
+        entrega_real = entregas.get(p["id_orden"])
+        if estado == reglas.ESTADO_COMPLETO and entrega_real:
+            estado = reglas.ESTADO_ENTREGADO
         salida.append({
             **p,
             "items": its,
@@ -50,6 +57,7 @@ def cargar_pedidos(conn, hoy: date):
             "saldo_total": saldo_total,
             "fecha_vigente": vigente,
             "reprogramado": p["id_orden"] in repro,
+            "entrega_real": entrega_real,
             "estado": estado,
             "nivel": reglas.nivel_alerta(hoy, vigente, estado, DIAS_AVISO),
         })
@@ -95,7 +103,7 @@ def comprometido(pedidos, inv, excluir_orden=None, hasta_fecha=None):
     """
     comp = {}
     for p in pedidos:
-        if p["estado"] == reglas.ESTADO_COMPLETO or p["id_orden"] == excluir_orden:
+        if p["estado"] in reglas.ESTADOS_CERRADOS or p["id_orden"] == excluir_orden:
             continue
         if hasta_fecha is not None and (p["fecha_vigente"] is None or p["fecha_vigente"] > hasta_fecha):
             continue
@@ -107,6 +115,24 @@ def comprometido(pedidos, inv, excluir_orden=None, hasta_fecha=None):
                 k = (fila["id_producto"], fila["descripcion"])
                 comp[k] = comp.get(k, 0.0) + s["saldo"]
     return comp
+
+
+def demanda_sin_inventario(pedidos, inv):
+    """Saldo de pedidos abiertos de artículos que NO tienen fila en el inventario: {(id, descripción): demanda}.
+
+    Es demanda real sin oferta registrada (disponible = 0), que no aparece en `comprometido`."""
+    falta = {}
+    for p in pedidos:
+        if p["estado"] in reglas.ESTADOS_CERRADOS:
+            continue
+        for s in p["saldo"]:
+            if s["saldo"] <= 0:
+                continue
+            fila, _ = reglas.emparejar(s["id_producto"], s["descripcion"], inv)
+            if fila is None:
+                k = (str(s["id_producto"]).strip(), s["descripcion"])
+                falta[k] = falta.get(k, 0.0) + s["saldo"]
+    return falta
 
 
 def resolver_orden(conn, texto: str):
@@ -164,3 +190,17 @@ def buscar_inventario(inv, texto: str, limite=10):
         if all(t in base for t in tokens):
             hallados.append(r)
     return hallados[:limite]
+
+def disponibilidad_pedido(p, pedidos, inv):
+    """Mapa de disponibilidad para artículos con saldo, usando prioridad de entregas."""
+    comp = comprometido(pedidos, inv, excluir_orden=p["id_orden"], hasta_fecha=p["fecha_vigente"])
+    resultado = {}
+    for saldo in p["saldo"]:
+        clave = (str(saldo["id_producto"]).strip(), reglas.normalizar(saldo["descripcion"]))
+        fila = reglas.producto_exacto(saldo["id_producto"], saldo["descripcion"], inv)
+        if fila is None:
+            resultado[clave] = None
+        else:
+            k = (fila["id_producto"], fila["descripcion"])
+            resultado[clave] = max(float(fila["stock_actual"]) - comp.get(k, 0), 0)
+    return resultado

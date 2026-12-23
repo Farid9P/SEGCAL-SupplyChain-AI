@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block titulo %}Asistente{% endblock %}
+{% block contenido %}
+<header class="cabecera"><div><h1>Asistente de mantenimiento</h1><p>Consulta disponibilidad, registra trabajos o descarga documentos.</p></div>
+  <a class="boton secundaria" href="{{ url_for('activos') }}">Ir a formularios</a></header>
+<div class="chat-layout">
+  <section class="panel chat">
+    <div class="chat-barra"><span class="ficha-icono" aria-hidden="true">◌</span><strong>Asistente SEGCAL</strong>
+      <span class="estado">{{ {'gemini': 'Gemini', 'openai': 'OpenAI'}.get(proveedor_ia, 'Modo reglas') }}</span>
+      {% if borrador %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><button name="boton" value="reiniciar" class="link" type="submit">Volver al menú</button></form>{% endif %}</div>
+    {% if proveedor_ia %}<p class="nota aviso-ia">La IA recibe vocabulario de mantenimiento filtrado. Ingresa nombres y otros datos internos cuando el asistente los pida.</p>{% endif %}
+    <div class="mensajes">
+      {% for m in mensajes %}<article class="mensaje {{ m.rol }}"><strong>{{ 'Tú' if m.rol == 'trabajador' else 'Asistente' }}</strong>
+        <p>{{ m.texto }}</p>{% if m.enlaces %}<ul class="enlaces">{% for etiqueta, destino in m.enlaces %}
+          <li><a href="{{ destino }}">{{ etiqueta }}</a></li>
+        {% endfor %}</ul>{% endif %}
+      </article>{% endfor %}
+      <span id="ultimo"></span>
+    </div>
+    {% if borrador.subida %}
+    <form class="entrada" action="{{ url_for('adjuntar', codigo=borrador.subida) }}" method="post" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="desde_chat" value="1">
+      <label>PDF, JPG o PNG para {{ borrador.subida }} <input type="file" name="archivo" accept=".pdf,.jpg,.jpeg,.png" required></label>
+      <button class="boton" type="submit">Adjuntar</button>
+    </form>
+    {% else %}
+      {% if 'aclarar_retorno' in borrador %}<form method="post" class="entrada atajos"><input type="hidden" name="csrf" value="{{ csrf() }}">
+        {% for clave, etiqueta in opciones_retorno.items() %}<button class="boton secundaria" type="submit" name="boton" value="{{ clave }}">{{ etiqueta }}</button>{% endfor %}
+      </form>{% elif listo %}<form method="post" class="entrada atajos"><input type="hidden" name="csrf" value="{{ csrf() }}">
+        <button class="boton" type="submit" name="boton" value="confirmar">Confirmar</button>
+        <button class="boton secundaria" type="submit" name="boton" value="corregir">Corregir</button>
+      </form>{% elif pendiente and pendiente.opciones %}
+        <form method="post" class="entrada atajos"><input type="hidden" name="csrf" value="{{ csrf() }}">
+          {% for clave, etiqueta in pendiente.opciones.items() if estanterias or clave != 'ESTANTERIA' %}
+          <button class="boton secundaria" type="submit" name="texto" value="{{ clave }}">{{ etiqueta }}</button>{% endfor %}
+        </form>
+      {% endif %}
+      <form class="entrada" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf() }}">
+        <label class="solo-lector" for="texto-chat">Escribe tu mensaje</label>
+        <input id="texto-chat" name="texto" maxlength="360" placeholder="{{ pendiente.etiqueta if pendiente else 'Escribe tu mensaje' }}" autocomplete="off" required>
+        <button class="boton" type="submit">Enviar</button>
+      </form>
+    {% endif %}
+  </section>
+  <aside class="panel accesos">
+    <h2>Opciones rápidas</h2>
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}">
+      {% for clave, etiqueta in rapidas %}<button class="chip" type="submit" name="boton" value="{{ clave }}">{{ etiqueta }}</button>{% endfor %}
+    </form>
+    <details class="otras-acciones"><summary>Más operaciones</summary>
+      <form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}">
+        {% for clave, etiqueta in otras_rapidas if estanterias or clave != 'nivel' %}
+        <button class="chip" type="submit" name="boton" value="{{ clave }}">{{ etiqueta }}</button>{% endfor %}
+      </form>
+    </details>
+    <div class="ejemplos"><h3>También puedes escribir</h3>
+      <p>¿Está disponible TR-01?</p><p>Reporta una avería en TR-01</p><p>Descargar calendario</p>
+      {% if estanterias %}<p>Consulta EST-01</p>{% endif %}
+    </div>
+  </aside>
+</div>
+{% endblock %}

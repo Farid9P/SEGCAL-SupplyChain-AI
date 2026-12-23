@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Mantenimiento{% endblock %} · SEGCAL</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+</head>
+<body>
+  <a class="salto" href="#contenido">Saltar al contenido</a>
+  <header class="barra">
+    <a href="{{ url_for('inicio') }}" class="marca" aria-label="SEGCAL, inicio de Mantenimiento">
+      <span class="marca-logo"><img src="{{ url_for('static', filename='logo-segcal.jpg') }}" alt=""></span>
+      <span class="marca-texto"><strong>Agente SIE</strong><small>Mantenimiento</small></span>
+    </a>
+    <a class="ayuda-icono" href="{{ url_for('ayuda') }}" aria-label="Cómo usar el agente" title="Cómo usar el agente"{% if request.endpoint == 'ayuda' %} aria-current="page"{% endif %}><span aria-hidden="true">?</span></a>
+  </header>
+  <nav class="menu" aria-label="Navegación principal">
+    {% for endpoint, nombre in [('inicio','Resumen'),('activos','Activos'),('calendario','Calendario'),('averias','Averías y órdenes'),('historial','Historial'),('asistente','Asistente')] %}
+    <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>{{ nombre }}</a>
+    {% endfor %}
+  </nav>
+  <main id="contenido" tabindex="-1">
+    {% with mensajes=get_flashed_messages(with_categories=true) %}
+      {% for categoria, mensaje in mensajes %}<p role="status" class="aviso {{ categoria }}">{{ mensaje }}</p>{% endfor %}
+    {% endwith %}
+    {% block contenido %}{% endblock %}
+  </main>
+</body>
+</html>

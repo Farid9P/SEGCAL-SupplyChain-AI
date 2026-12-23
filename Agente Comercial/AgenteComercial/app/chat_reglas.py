@@ -66,7 +66,7 @@ RE_COTIZAR = re.compile(r"cotiz|presupuesto|quiero comprar|necesito comprar|quie
 RE_CATALOGO = re.compile(r"catalogo|que (productos )?(venden|tienen|ofrecen)|lista de precios")
 RE_SALUDO = re.compile(r"^(hola|buenas|buenos dias|buenas tardes|buenas noches|ayuda|menu|inicio)\b")
 RE_CANTIDAD = re.compile(r"^\s*(\d{1,6})\s*(u|und|unid|unidades|par|pares)?\s*$")
-RE_GENERAR = re.compile(r"\b(generar|crear|emitir|preparar|hacer|armar|arma|quiero)\b.{0,35}\b(cotizacion|presupuesto)\b|\b(ya|ok)\s+(cotiza|generala|hazla|armala)\b")
+RE_GENERAR = re.compile(r"\b(generar|genera|crear|emitir|preparar|hacer|armar|arma|quiero)\b.{0,35}\b(cotizacion|presupuesto)\b|\b(ya|ok)\s+(cotiza|generala|hazla|armala)\b")
 RE_EDITAR_COT = re.compile(r"(?:modific|edit|cambi|actualiz|quitar|elimin|borr|agreg|anad).{0,90}(?:cotiz|producto|unidad|cantidad)|(?:cotiz|producto|unidad|cantidad).{0,90}(?:modific|edit|cambi|actualiz|quitar|elimin|borr|agreg|anad)")
 RE_GUARDAR_EDICION = re.compile(r"^(?:guardar|guarda|guardar cambios|guardar la nueva version|guardar nueva version|confirmar cambios|confirmo los cambios|si,? guarda|si,? confirmar)(?:\s+la\s+cotizacion)?[.! ]*$")
 RE_CANCELAR_EDICION = re.compile(r"^(?:cancelar|descartar|descartar cambios|no guardar|no,? descartar)[.! ]*$")
@@ -162,6 +162,12 @@ def iniciar(conn, cid, ahora=None, asesor_id=None):
     if not conn.execute("SELECT 1 FROM mensajes_chat WHERE cliente_id=? LIMIT 1", (cid,)).fetchone():
         _decir(conn, cid, "bot", SALUDO, _ahora(ahora))
         _guardar(conn, cid, "MENU", {"borrador": []})
+
+
+def abrir_oc_pdf(conn, cid, cot_id, entrega_id, oc_ref, medio_pago):
+    """Deja abierto el formulario de «Enviar mi OC» con lo que se leyó del PDF; el cliente solo completa la entrega."""
+    _guardar(conn, cid, "OC_FORM", {"borrador": [], "cot_id": cot_id, "entrega_id": entrega_id,
+                                     "oc_ref": oc_ref, "medio_pago": medio_pago})
 
 
 def reiniciar(conn, cid, ahora=None, asesor_id=None):
@@ -397,6 +403,10 @@ def opciones(conn, cid, asesor_id=None):
             botones = [("crear_pedido", "Validar OC y crear pedido"),
                        (f"editar:{cid_cot}", "Modificar productos o unidades"),
                        ("mis_cot", "Otras cotizaciones"), menu]
+            if controles["DESCUENTO"]:
+                botones.insert(2, (f"desc:{cid_cot}", "Solicitar descuento"))
+            if controles["CREDITO"]:
+                botones.insert(2, (f"cred:{cid_cot}", "Solicitar crédito"))
         else:
             botones = [(f"oc:{cid_cot}", "Enviar mi OC")]
             if controles["DESCUENTO"]:
@@ -428,7 +438,9 @@ def opciones(conn, cid, asesor_id=None):
                                                        for i, l in enumerate(c["lineas"])],
                     "condicion_pago": c["condicion_pago"], "dias_credito": c["dias_credito"],
                     "medios_pago": medios_pago,
-                    "solicitar_credito_30": (controles["CREDITO"] and not
+                    "desde_pdf": bool(d.get("entrega_id")), "oc_ref": d.get("oc_ref"),
+                    "medio_pago_pdf": d.get("medio_pago"),
+                    "solicitar_credito_30": (not d.get("entrega_id") and controles["CREDITO"] and not
                                               (c["condicion_pago"] == "credito" and c["dias_credito"] == 30))}
         botones = [("cancelar", "Cancelar")]
     elif estado == "DESC_PCT":
@@ -799,7 +811,7 @@ def _por_accion(conn, cid, actor, ahora, accion, estado, d, form, inventario=Non
     acciones_asesor = {
         "menu", "mis_cot", "cot", "sel", "editar", "editor_sku", "guardar_edicion", "cancelar_edicion",
         "armar", "buscar_otro", "agregar", "elegir", "quitar", "ver_borrador", "descartar", "generar",
-        "crear_pedido", "oc_enviar", "credito_30", "consultar_stock", "stock_sku", "cancelar",
+        "desc", "cred", "crear_pedido", "oc_enviar", "credito_30", "consultar_stock", "stock_sku", "cancelar",
     }
     if asesor_id is not None and nombre not in acciones_asesor:
         return ("En este copiloto puedo crear cotizaciones, revisar o modificar las existentes y validar una OC "
@@ -1131,6 +1143,30 @@ def _num(valor, entero):
         return v
 
 
+def _confirmar_oc_leida_de_pdf(conn, cid, ahora, d, form, inventario):
+    """El cliente completa y confirma los datos de entrega de una OC que ya se validó desde su PDF."""
+    limpio = {k: v for k, v in d.items() if k not in ("entrega_id", "oc_ref", "medio_pago", "cot_id")}
+    fila = conn.execute("SELECT id,cotizacion_id,revision,pedido_id,oc_ref FROM entregas_por_confirmar "
+                        "WHERE id=? AND cliente_id=?", (d.get("entrega_id"), cid)).fetchone()
+    if not fila or fila["pedido_id"]:
+        return "Esa OC ya no está pendiente de confirmación de entrega.", "MENU", limpio
+    if form.get("confirmar_entrega") != "si":
+        return mr.MENSAJES_ENTREGA["ENTREGA_POR_CONFIRMAR"], "OC_FORM", d
+    r = mr.confirmar_entrega_oc(conn, cid, fila["id"], fila["cotizacion_id"], fila["revision"],
+                                mr.entrega_desde_formulario(form), ahora, inventario)
+    if r.get("ok"):
+        if r.get("estado") == "ACEPTADO":
+            return (f"¡Listo! Datos de entrega confirmados. Pedido {r['codigo']} aceptado con tu OC {fila['oc_ref']}. "
+                    "Las unidades quedaron separadas para ti.", "MENU", limpio)
+        return (f"Datos de entrega confirmados. Tu OC {fila['oc_ref']} quedó como pedido {r['codigo']}, pero la "
+                f"disponibilidad requiere revisión de SEGCAL (ESC-{r['escalamiento_id']:04d}). Todavía no hay unidades "
+                "separadas ni fecha comprometida.", "MENU", limpio)
+    motivo = r.get("motivo")
+    if motivo in mr.MENSAJES_ENTREGA:
+        return mr.MENSAJES_ENTREGA[motivo], "OC_FORM", d
+    return "No pude generar el pedido con esa OC. Revisa los datos o avisa a SEGCAL.", "MENU", limpio
+
+
 def _enviar_oc(conn, cid, actor, ahora, estado, d, form, inventario=None):
     asesor = actor.startswith("asesor:")
     if estado != "OC_FORM":
@@ -1139,12 +1175,15 @@ def _enviar_oc(conn, cid, actor, ahora, estado, d, form, inventario=None):
     c = mr.obtener_cotizacion(conn, d.get("cot_id", 0), cid)
     if not c:
         return "No encontré esa cotización.", "MENU", d
+    if d.get("entrega_id") and not asesor:
+        return _confirmar_oc_leida_de_pdf(conn, cid, ahora, d, form, inventario)
     medio_pago = (form.get("medio_pago") or "").strip().upper()
     if not medio_pago:
         return "Selecciona tarjeta o efectivo para registrar tu OC.", "OC_FORM", d
     items = [{"sku": l["sku"], "cantidad": _num(form.get(f"cant_{i}"), True), "precio_unitario": _num(form.get(f"precio_{i}"), False)}
              for i, l in enumerate(c["lineas"])]
-    ref = (form.get("oc_ref") or "").strip()[:60]
+    # El cliente no escribe el número de OC: lo asigna el sistema. El asesor sí transcribe el de un documento recibido.
+    ref = (form.get("oc_ref") or "").strip()[:60] if asesor else mr.generar_oc_ref(conn, ahora)
     r = mr.registrar_oc(conn, cid, c["cotizacion_id"], ref, items, ahora, actor,
                         medio_pago=medio_pago, inventario=inventario, entrega=mr.entrega_desde_formulario(form),
                         entrega_confirmada=not asesor and form.get("confirmar_entrega") == "si")
@@ -1256,6 +1295,11 @@ def _por_texto_asesor(conn, cid, actor, ahora, texto, estado, d, inventario=None
     n = _norm(texto)
     solicitud_texto = re.sub(r"^(?:quiero|necesito)\s+cotizar\s+", "cotizar ", texto, flags=re.I)
     solicitud = _producto_y_cantidad(solicitud_texto)
+    if estado in ("MENU", "BUSCAR", "COT_ACCIONES"):
+        inicial = re.fullmatch(r"(?:quiero |necesito )?(?:preparar |armar |crear |generar )?(?:una )?(?:cotizacion de|cotizar) (\d{1,6}) (?:pares de |unidades de )?(.+)", n)
+        if inicial and int(inicial[1]) > 0:
+            termino = re.sub(r"\btalla\s+(\d+)\b", r"T\1", inicial[2])
+            return _asesor_agregar_solicitud(conn, d, termino, int(inicial[1]), inventario)
     if estado == "MENU":
         if re.search(r"\b(?:ver|lista|mostrar|revisar)\b.{0,30}\bcotiz", n):
             return _por_accion(conn, cid, actor, ahora, "mis_cot", estado, d, {}, inventario,
@@ -1615,6 +1659,29 @@ def _por_texto(conn, cid, actor, ahora, t, estado, d, interprete=None, inventari
         d["edicion"] = cambio.get("editor", d["edicion"])
         return cambio["mensaje"], cambio.get("estado", "EDITAR_COTIZACION"), d
 
+    if estado == "BORRADOR" and d.get("borrador"):
+        suma = re.fullmatch(r"(?:agrega|anade|suma) (\d{1,6})(?: pares| unidades)? mas(?: del mismo producto)?[.!]?", n)
+        if suma:
+            if len(d["borrador"]) != 1:
+                return "Indica el código y la cantidad que quieres añadir.", estado, d
+            linea = d["borrador"][0]
+            if not 1 <= int(suma[1]) <= config.LIMITE_CANTIDAD - linea["cantidad"]:
+                return "Revisa la cantidad. Ese cambio supera el límite o no añade unidades.", estado, d
+            return _agregar_borrador(conn, d, linea["sku"], int(suma[1]), inventario), estado, d
+        if re.search(r"\b(?:cambi|modific|ajust|quita|elimin|borr|reemplaz|sustit)\w*\b", n):
+            editor = {"items": [dict(x) for x in d["borrador"]], "pendiente": None, "codigo": "Borrador"}
+            cambio = edicion_cotizacion_chat.aplicar(conn, editor, t)
+            if cambio.get("ok") and not editor.get("pendiente"):
+                d["borrador"] = cambio.get("editor", editor)["items"]
+                if not d["borrador"]:
+                    return "Borrador vacío. ¿Qué producto buscas?", "BUSCAR", d
+                return _texto_borrador(conn, d)
+            return cambio["mensaje"], estado, d
+        if re.search(r"^(?:agrega|anade|incluye)\b", n):
+            solicitud = _producto_y_cantidad(t)
+            if solicitud:
+                return _asesor_agregar_solicitud(conn, d, *solicitud, inventario)
+            return "Dime cuántas unidades y el código del producto que quieres agregar.", estado, d
     if (estado == "COT_ACCIONES" and d.get("cot_id")
             and (RE_EDITAR_COT.search(n) or re.search(r"\b(?:cambi|modific|ajust|agreg|anad|inclu|incorpor|quita|elimin|borr|reemplaz|sustit)\w*\b", n))):
         cambio = t if re.search(r"\b\d+\b|\b(?:agrega|anade|incluye|reemplaza|sustituye|quita|elimina|borra)\b", n) else None
@@ -1623,7 +1690,20 @@ def _por_texto(conn, cid, actor, ahora, t, estado, d, interprete=None, inventari
         if re.search(r"\b\d+\b|\b(?:agrega|anade|incluye|reemplaza|sustituye|quita|elimina|borra)\b", n):
             d["cambio_pendiente"] = t
         return _lista_cotizable(conn, cid, "editar", d)
-    if asesor_id is not None:
+    if asesor_id is not None and estado not in ("DESC_PCT", "CRED_DIAS"):
+        if estado in ("MENU", "COT_ACCIONES") and (RE_DESC.search(n) or RE_CRED.search(n)) and not consultas_chat.es_pregunta(t):
+            proposito = "desc" if RE_DESC.search(n) else "cred"
+            vigentes = _vigentes(conn, cid)
+            seleccion = d.get("cot_id") if estado == "COT_ACCIONES" else None
+            if not seleccion and len(vigentes) == 1:
+                seleccion = vigentes[0]["cotizacion_id"]
+            if not seleccion or re.search(r"\bcot[- ]?\d+", n):
+                return _lista_cotizable(conn, cid, proposito, d, asesor=True)
+            resp = _por_accion(conn, cid, actor, ahora, f"{proposito}:{seleccion}", estado, d, {}, inventario, agentes_integrados, asesor_id)
+            valor = re.search(r"(\d+(?:[.,]\d+)?)\s*%" if proposito == "desc" else r"(\d+)\s*dias?", n)
+            if valor and resp[1] in ("DESC_PCT", "CRED_DIAS") and re.search(r"\b(?:solicitar|solicito|solicita|pedir|pide)\b", n):
+                return _por_texto(conn, cid, actor, ahora, valor[1], resp[1], resp[2], inventario=inventario, asesor_id=asesor_id)
+            return resp
         return _por_texto_asesor(conn, cid, actor, ahora, t, estado, d, inventario, agentes_integrados,
                                 asesor_id, orientador)
     if estado == "CANTIDAD":

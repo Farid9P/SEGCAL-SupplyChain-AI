@@ -248,7 +248,7 @@ class TestCasoNormalDeLaDemo(Chat):
     def test_de_la_consulta_al_pedido_aceptado(self):
         cot = self.cotizar([("guante nitrilo lavavajilla t8", "GNL26-T8", 5)])
         t = self.enviar_oc(cot, "OC-2026-0147")
-        self.assertIn("Pedido PED-0001 aceptado con tu OC OC-2026-0147", t)
+        self.assertIn("Pedido PED-0001 aceptado con tu OC 2026-000001", t)   # número asignado por el sistema
         self.assertIn("yo no puedo prometer fechas", t)
         self.assertEqual(self.stock("GNL26-T8"), (20, 5))
         ped = self.sql("SELECT estado FROM pedidos")[0]["estado"]
@@ -256,7 +256,7 @@ class TestCasoNormalDeLaDemo(Chat):
         self.assertEqual(len(self.escalamientos()), 0)
         self.assertIn("PED-0001", self.dialogo("mis_ped"))
         # el trabajador ve el mismo pedido y el stock separado
-        self.assertIn("OC-2026-0147", self.html_t("/trabajador/pedidos"))
+        self.assertIn("2026-000001", self.html_t("/trabajador/pedidos"))
         fila = re.search(r'<tr data-sku="GNL26-T8">.*?</tr>', self.html_t("/trabajador/stock"), re.S).group(0)
         self.assertRegex(fila, r'<td class="der">5</td>')
 
@@ -422,14 +422,11 @@ class TestOCConErrores(Chat):
             self.assertIn("no coincide", t, (cant, precio))
         self.assertEqual(self.cantidad_en("pedidos"), 0)
 
-    def test_oc_duplicada_y_numero_invalido(self):
-        self.enviar_oc(self.cot, "OC-UNICA")
+    def test_oc_asignada_por_el_sistema_y_correlativa(self):
+        self.assertIn("2026-000001", self.enviar_oc(self.cot, "IGNORADO-POR-EL-CLIENTE"))
         cot2 = self.cotizar([("casco azul", "CASCO-A", 1)])
-        self.assertIn("ya fue registrada", self.enviar_oc(cot2, "OC-UNICA"))
-        self.assertEqual(self.cantidad_en("pedidos"), 1)
-        self.assertIn("Escribe el número de tu OC", self.enviar_oc(cot2, "   "))
-        self.assertEqual(self.estado()[0], "OC_FORM")                      # puede corregir sin perder el formulario
-        self.assertIn("Escribe el número de tu OC", self.enviar_oc(cot2, "X" * 61))
+        self.assertIn("2026-000002", self.enviar_oc(cot2, "IGNORADO-POR-EL-CLIENTE"))
+        self.assertEqual(self.cantidad_en("pedidos"), 2)
 
     def test_cotizacion_vencida_no_se_puede_usar(self):
         con = conectar(self.db)
@@ -455,7 +452,7 @@ class TestOCConErrores(Chat):
     def test_el_formulario_se_muestra_precargado_con_la_cotizacion(self):
         self.dialogo(f"oc:{self.cot}")
         h = self.html("/cliente/chat")
-        self.assertIn('name="oc_ref"', h)
+        self.assertNotIn('name="oc_ref"', h)        # el cliente no escribe su OC: la asigna el sistema
         self.assertIn('name="cant_0" value="2"', h)
         self.assertIn('name="precio_0" value="28.52"', h)
         self.assertIn('name="medio_pago"', h)
@@ -720,7 +717,7 @@ class TestChatWeb(Chat):
         self.enviar(accion="oc_enviar", oc_ref="OC-WEB-1", cant_0="6", precio_0="8.51", medio_pago="EFECTIVO")
         h = self.html("/cliente/chat")
         self.assertIn("no puedo confirmar que podamos completar todo el pedido", h)
-        self.assertIn("OC-WEB-1", self.html("/cliente/pedidos"))
+        self.assertIn("2026-000001", self.html("/cliente/pedidos"))
         self.assertIn("1", self.html_t("/trabajador") and "1")
         self.assertIn('<span class="contador" title="Escalamientos abiertos">1</span>', self.html_t("/trabajador"))
 
